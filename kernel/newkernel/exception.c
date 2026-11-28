@@ -2,6 +2,8 @@
    Siehe exception.h fuer den Hinweis zum nicht portierten Dispatch. */
 #include "exception.h"
 #include "serial.h"
+#include "paging.h"
+#include "process.h"
 
 static int exception_mgr_initialized = 0;
 static uint32_t exception_stats_total = 0;
@@ -93,9 +95,19 @@ void exc_build_record(exception_record_t *out_record, const uint32_t *frame_ptr,
     out_record->flags = (cs & 0x3u) ? EXC_FLAG_ORIGIN_USER : EXC_FLAG_ORIGIN_KERNEL;
 
     /* TODO: per_cpu_current_thread/thread_table aus sync32.inc nicht
-       portiert - Thread-/Prozess-ID bleiben 0 (siehe exception.h). */
+       portiert - Thread-ID bleibt 0 (siehe exception.h). Prozess-ID
+       (2026-11-26, siehe NOVALANG_SPEC_v... nein: siehe docs/kernel/
+       NOVAOS_VISION_GAP_ANALYSIS.md Abschnitt 10, "Verdrahten vorhandener
+       Engines") ist jetzt ECHT: process_find_by_cr3() ist der in
+       process.h dokumentierte kanonische Weg, aus dem AKTUELL geladenen
+       Adressraum (paging_root_physical()) die zugehoerige PID zu finden -
+       derselbe Mechanismus, den auch Syscalls fuer "welcher Prozess hat
+       aufgerufen" nutzen. Liefert 0, wenn der aktuelle Adressraum keinem
+       RUNNING/SUSPENDED-Prozess gehoert (z.B. eine reine Kernel-Exception
+       im Basis-Adressraum) - exakt das gewuenschte Verhalten, keine
+       Sonderfallbehandlung noetig. */
     out_record->thread_id = 0;
-    out_record->process_id = 0;
+    out_record->process_id = process_find_by_cr3(paging_root_physical());
     out_record->cpu_id = 0; /* BSP */
 
     out_record->ip = frame_ptr[14]; /* EIP, Byte-Offset 56 / 4 */

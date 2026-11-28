@@ -17,7 +17,19 @@
 #include "kalloc.h"
 #include "security.h"
 #include "ipc.h"
+#include "paging.h"
+#include "txmgr.h"
+#include "txlog.h"
+#include "selfprot.h"
+#include "serial.h"
+#include "capreg.h"
 #include <stddef.h>
+
+/* Named statt der bisherigen ueberall verstreuten magischen 0x4-Literale
+   (nef_loader.c/ring3.c/ushell_process.c) - NUR fuer die NEUE Pruefung in
+   process_reap() unten gebraucht, bestehende Aufrufer bewusst nicht
+   angefasst (ausserhalb des Scopes dieser Aenderung). */
+#define PROCESS_FLAG_USERSPACE 0x4u
 
 typedef struct {
     uint32_t pid;
@@ -183,6 +195,31 @@ uint32_t process_exit_status(uint32_t pid) {
     return rec->exit_status;
 }
 
+/* Fuer txmgr_register_compensation() (siehe process_reap() unten) - der
+   Callback bekommt NUR tx_id, braucht fuer eine aussagekraeftige
+   Diagnose aber die betroffene PID. process_reap() ist nicht
+   reentrant/nebenlaeufig (Single-CPU, kein verschachtelter Aufruf),
+   daher genuegt ein einzelner statischer Zwischenspeicher. */
+static uint32_t process_reap_compensation_pid = 0;
+
+static void process_reap_compensate(uint32_t tx_id) {
+    /* EHRLICHE Grenze: kann KEINEN bereits von pmm_free_page() freigegebenen
+       Rahmen zurueckholen (pmm.h bietet dafuer keine "an dieser Adresse
+       wieder als belegt markieren"-Funktion) - das waere vorgetaeuschte
+       Transaktionalitaet. Was hier WIRKLICH passiert: die Inkonsistenz
+       wird unuebersehbar gemacht (serielle Ausgabe + echter selfprot.c-
+       Quarantaene-Eintrag fuer die betroffene PID), statt sie als
+       stillen, spaeter unerklaerlichen Fehlschlag verschwinden zu lassen. */
+    serial_puts("NOVA: Transaktion ");
+    serial_put_hex32(tx_id);
+    serial_puts(" zurueckgerollt - Adressraum-Freigabe pid=");
+    serial_put_hex32(process_reap_compensation_pid);
+    serial_puts(" UNVOLLSTAENDIG (Leck statt moeglicher Korruption)\r\n");
+    if (process_reap_compensation_pid != 0) {
+        (void)selfprot_threat(process_reap_compensation_pid, SELFPROT_TAMPERING, 1u);
+    }
+}
+
 int process_reap(uint32_t pid) {
     process_record_t *rec = (process_record_t *)process_lookup(pid);
     if (!rec || rec->state != PROCESS_STATE_TERMINATED) {
@@ -201,18 +238,45 @@ int process_reap(uint32_t pid) {
     object_release(rec->handle);
     security_forget(rec->pid);
     ipc_endpoint_release_owner(rec->pid);
+    capreg_release_owned(rec->pid); /* siehe syscall.h SYSCALL_CORE_CAPABILITY_REGISTER */
 
-    /* Adressraum-/Seitenverwaltungsfreigabe (Page-Directory + gemappte
-       Seiten aus ring3.c) bleibt BEWUSST ein offener Folgepunkt: ein
-       erster paging_destroy_address_space()-Versuch (2026-11-24) hat
-       sich im isolierten Boot-Test als Ursache einer spaeten, latenten
-       Speicherkorruption erwiesen (Page Fault, CR2 weit ausserhalb des
-       konfigurierten RAM, Stunden nach der eigentlichen Freigabe, siehe
-       KERNEL_GAP_ANALYSIS.md Abschnitt 2.3-Nachtrag) - Ursache trotz
-       mehrfacher Code-Durchsicht nicht mit vertretbarem Aufwand sicher
-       gefunden. Rueckgaengig gemacht, um die Boot-Baseline nicht zu
-       gefaehrden (Projektregel: niemals eine Aenderung behalten, die den
-       Boot bricht, auch wenn die Ursache noch unklar ist). */
+    /* Adressraum-/Seitenverwaltungsfreigabe (2026-11-27, zweiter Versuch -
+       siehe paging.h/paging.c fuer die Root-Cause-Analyse des ersten,
+       zurueckgenommenen Versuchs vom 2026-11-24 und docs/kernel/
+       NOVAOS_VISION_GAP_ANALYSIS.md Abschnitt 10 fuer den Auftrags-
+       kontext "verdrahte alles"). NUR fuer echte Userspace-Prozesse mit
+       einem ECHTEN, von paging_create_address_space() stammenden
+       Directory - mehrere Selbsttests in diesem Kernel (channel.c/
+       eventbus.c/pubsub.c/syscall.c) erzeugen Prozesse mit rein
+       SYNTHETISCHEN cr3-Werten (z.B. 0x1000, 0xCAFEF00D) OHNE jedes
+       echte Paging-Objekt dahinter - paging_destroy_address_space()
+       DARAUF loszulassen wuerde beliebigen Speicher als Page-Directory
+       misinterpretieren. txmgr dient hier NUR als Audit-Trail +
+       Fehlerflaggung (siehe process_reap_compensate()) - KEIN echtes
+       Rollback bereits freigegebener PMM-Rahmen (dafuer fehlt pmm.h
+       bewusst eine Grundlage, siehe dortigen Kommentar). */
+    if ((rec->flags & PROCESS_FLAG_USERSPACE) != 0 && rec->cr3 != 0) {
+        uint32_t tx_id = 0;
+        int have_tx = (txmgr_begin(TX_TYPE_RESOURCE, TX_FLAG_LOGGED, 0u, &tx_id) == 0);
+        if (have_tx) {
+            process_reap_compensation_pid = rec->pid;
+            txmgr_register_compensation(tx_id, process_reap_compensate);
+            txlog_append(tx_id, TXLOG_DELETE, rec->cr3, rec->pid);
+        }
+
+        if (paging_destroy_address_space(rec->cr3) != 0) {
+            if (have_tx) {
+                txlog_append(tx_id, TXLOG_ABORT, rec->cr3, rec->pid);
+                txmgr_rollback(tx_id);
+            }
+            return -1; /* Slot bleibt TERMINATED (nicht geleert) - sichtbar als unvollstaendig reap-bar */
+        }
+
+        if (have_tx) {
+            txlog_append(tx_id, TXLOG_COMMIT, rec->cr3, rec->pid);
+            txmgr_commit(tx_id);
+        }
+    }
 
     *rec = (process_record_t){0};
     --process_count_value;
@@ -262,6 +326,20 @@ int process_manager_self_test(void) {
     if (ipc_endpoint_info(leak_ep_id, &leak_info) != 0) return -1;
     if (leak_info.state != IPC_ENDPOINT_STATE_OPEN) return -1;
 
+    /* Beweist den neuen Capability-Registry-Reaper (capreg_release_
+       owned(), siehe process_reap() oben und syscall.h SYSCALL_CORE_
+       CAPABILITY_REGISTER): eine vom Testprozess per capreg_register_
+       process() eingetragene Capability MUSS beim Reap automatisch
+       entfernt werden (anders als beim IPC-Endpoint bleibt hier kein
+       "geschlossener" Rest - die Vision kennt fuer eine Capability ohne
+       laufenden Anbieter keinen sinnvollen Zustand mehr). */
+    uint32_t leak_cap_id = 0;
+    if (capreg_register_process("Test-Prozess-Reap-Capability", CAPREG_TYPE_BYTES,
+                                 CAPREG_TYPE_NONE, 0u, test_pid, &leak_cap_id) != 0) return -1;
+    capreg_record_t leak_cap_rec;
+    if (capreg_get(leak_cap_id, &leak_cap_rec) != 0) return -1;
+    if (leak_cap_rec.owner_pid != test_pid) return -1;
+
     if (process_terminate(test_pid, 0x2A) != 0) return -1;
     if (process_state(test_pid) != PROCESS_STATE_TERMINATED) return -1;
     if (process_exit_status(test_pid) != 0x2A) return -1;
@@ -275,6 +353,8 @@ int process_manager_self_test(void) {
 
     if (ipc_endpoint_info(leak_ep_id, &leak_info) != 0) return -1; /* Introspection bleibt moeglich */
     if (leak_info.state != IPC_ENDPOINT_STATE_CLOSED) return -1; /* aber jetzt wirklich geschlossen */
+
+    if (capreg_get(leak_cap_id, &leak_cap_rec) == 0) return -1; /* Capability wirklich entfernt */
 
     /* Beweist die eigentliche Aenderung dieser Session: mehr Prozesse
        anlegen, als die urspruengliche PROCESS_CAPACITY jemals erlaubt

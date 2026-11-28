@@ -57,6 +57,16 @@ int thread_register(uint32_t entry_point, uint32_t pid, uint32_t slot, uint32_t 
    fehlschlaegt (Slot wird in diesem Fall wieder freigegeben). */
 int thread_create_dynamic(uint32_t entry_point, uint32_t pid, int32_t cpu_affinity, uint32_t *out_tid);
 
+/* Gibt einen per thread_register()/thread_create_dynamic() angelegten
+   Eintrag wieder frei (Scheduler-Slot ueber scheduler_release_dynamic_
+   slot() + thread_table-Platz, der danach von einem KUENFTIGEN
+   thread_register() wiederverwendet werden kann - siehe dortige
+   Freiplatzsuche). Fuer die drei statischen Threads (kmain/thread1/
+   thread2, Slots 0-2) nicht vorgesehen - deren Scheduler-Slot wird nie
+   vom Round-Robin-Fallback zurueckgefordert. 0 = Erfolg, -1 wenn tid
+   unbekannt. */
+int thread_release(uint32_t tid);
+
 /* Gibt den internen Datensatz zurueck, oder NULL wenn tid unbekannt. */
 thread_record_t *thread_lookup(uint32_t tid);
 

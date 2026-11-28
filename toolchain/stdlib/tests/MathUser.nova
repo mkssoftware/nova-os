@@ -1,0 +1,20 @@
+' MathUser.nova - NovaLang Standard Library Testprogramm: beweist den
+' vollen realen Rundweg (Quelle -> Compile -> Bibliothekspaket ->
+' Installation -> automatisches Auffinden -> Aufloesung) fuer die
+' echte "Math"-Standardbibliothek (siehe ../src/Math/Math.nova).
+'
+' Importiert "Math" per blossem Namen ueber NEF IMPORTS/MANIFEST -
+' NovaLang hat noch KEIN Sprach-Keyword dafuer (siehe
+' project_novalang_stdlib_mandate.md Phase 3, noch offen), die
+' IMPORTS/MANIFEST/DATA(IAT)-Sections werden deshalb per `nef link`
+' NACH diesem Compile manuell angehaengt (siehe scripts/build-stdlib.ps1)
+' - exakt dieselbe Technik, mit der auch Math.nova selbst zur
+' Bibliothek verpackt wird. Main selbst tut nichts (die eigentliche
+' Pruefung - stimmen die aufgeloesten IAT-Werte mit den echten
+' Abs/Max/Min-Adressen ueberein - passiert im Kernel-Selbsttest, der
+' dieses Programm laedt, siehe nef_loader_self_test_stdlib_math()).
+Module MathUser
+    Function Main() As Int32
+        Return 0
+    End Function
+End Module

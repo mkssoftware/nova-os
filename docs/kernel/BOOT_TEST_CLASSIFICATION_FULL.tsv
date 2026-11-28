@@ -1,0 +1,319 @@
+250	A	NOVA: Serial Logging (SMP-sicher) Selftest
+253	A	NOVA: Logging Selftest
+256	A	NOVA: Global State Bootstrap Selftest
+258	A	NOVA: Transaction Bootstrap Selftest
+265	A	NOVA: Panic Manager Selftest
+267	A	NOVA: Crash Dump Selftest
+270	B	NOVA: Watchdog Selftest
+272	B	NOVA: Circuit Breaker Selftest
+274	B	NOVA: Fault Detection Selftest
+276	B	NOVA: Supervised Restart Selftest
+278	B	NOVA: Resource Accounting Selftest
+280	B	NOVA: Failover Manager Selftest
+282	B	NOVA: Fault Containment Selftest
+284	B	NOVA: Checkpoint/Restore Selftest
+292	A	NOVA: BIP Parse
+301	A	NOVA: Code Integrity (NKI Signatur)
+308	A	NOVA: Framebuffer Initialize
+309	A	NOVA: Display Manager Selftest
+311	A	NOVA: Surface Manager Selftest
+313	A	NOVA: Window Manager Selftest
+315	A	NOVA: Compositor Selftest
+317	A	NOVA: Desktop Show
+325	B	NOVA: Boot Splash Selftest
+326	B	NOVA: Boot Splash Show
+334	B	NOVA: Distributed Initialize
+335	B	NOVA: Distributed Selftest
+336	C	NOVA: Distributed Register Node(node 1)
+338	C	NOVA: Distributed Register Node(node 2, replica)
+343	C	NOVA: Distributed Send RPC(node 1)
+345	C	NOVA: Distributed Replicate
+348	A	NOVA: Physical Memory Manager Initialize
+349	A	NOVA: Physical Memory Manager Selftest
+352	A	NOVA: Heap Selftest
+355	A	NOVA: Paging Initialize
+356	A	NOVA: Paging Selftest
+359	B	NOVA: Frame Allocator Selftest
+361	B	NOVA: Page Table Manager Selftest
+363	B	NOVA: Virtual Address Space Selftest
+365	B	NOVA: TLB Management Selftest
+367	B	NOVA: Memory Protection Selftest
+369	B	NOVA: Memory Mapping Selftest
+371	B	NOVA: Demand Paging Selftest
+373	B	NOVA: Memory Pool Selftest
+375	B	NOVA: Memory Pressure Selftest
+377	B	NOVA: Memory Reclaim Selftest
+379	B	NOVA: Shared Memory Selftest
+381	B	NOVA: Swap Selftest
+383	B	NOVA: Memory Compression Selftest
+385	B	NOVA: Memory Deduplication Selftest
+387	B	NOVA: NUMA Topology Selftest
+390	B	NOVA: Out-of-Memory Selftest
+393	B	NOVA: Copy-on-Write Selftest
+396	B	NOVA: ASLR Selftest
+399	B	NOVA: Slab Selftest
+402	A	NOVA: General Kernel Allocator Selftest
+405	A	NOVA: Object Manager Selftest
+408	A	NOVA: Handle Manager Selftest
+411	B	NOVA: Component Manager Selftest
+414	A	NOVA: Process Manager Selftest
+417	B	NOVA: Architecture-Model Selftest
+420	B	NOVA: Boot Manager Selftest
+423	B	NOVA: ABI Manager Selftest
+427	B	NOVA: ABI Manager Register Syscall + Negotiate
+431	B	NOVA: Semantic Manager Selftest
+437	B	NOVA: Semantic Manager Register + Query + Validate
+446	B	NOVA: Semantic Core Bootstrap Selftest
+449	B	NOVA: Execution Selftest
+453	B	NOVA: Execution Register Contract + Check Deadline
+457	B	NOVA: Privacy Extension Selftest
+460	B	NOVA: Verify Selftest
+463	B	NOVA: Transaction Manager Selftest
+466	B	NOVA: Transaction Manager Begin + Commit
+469	B	NOVA: Autonomy Manager Selftest
+472	B	NOVA: Data Move Selftest
+475	B	NOVA: State Manager Selftest
+481	B	NOVA: State Manager Register + Set Desired + Reconcile
+484	B	NOVA: Identity Manager Initialize
+485	B	NOVA: Identity Manager Selftest
+488	B	NOVA: Resource Manager Selftest
+490	B	NOVA: Realtime Manager Initialize
+491	B	NOVA: Realtime Manager Selftest
+493	B	NOVA: Realtime Manager Register Task + Deadline Check
+497	B	NOVA: Distributed Communications Selftest
+499	B	NOVA: Trust Manager Initialize
+500	B	NOVA: Trust Manager Selftest
+503	B	NOVA: Nova Object Subsystem Selftest
+506	B	NOVA: Globalization Selftest
+509	B	NOVA: Driver Discovery Selftest
+510	B	NOVA: Driver Discovery PCI Scan
+513	B	NOVA: Update Manager Selftest
+516	B	NOVA: Storage Block Layer Selftest
+519	B	NOVA: UI Subsystem Selftest
+522	B	NOVA: UI Window Create + Compositor Frame
+526	B	NOVA: Application Model Selftest
+529	B	NOVA: Text Subsystem Selftest
+531	B	NOVA: Text Bidi Classify + Security Check
+536	B	NOVA: Filesystem-Index Selftest
+539	B	NOVA: Crypto Subsystem Selftest
+542	B	NOVA: Compatibility Layer Selftest
+548	B	NOVA: NEF Format Selftest
+551	B	NOVA: Power Management Selftest
+554	B	NOVA: Thermal Manager Selftest
+557	B	NOVA: Filesystem Subsystem Selftest
+560	B	NOVA: Font Manager Selftest
+561	B	NOVA: Render2D Selftest
+570	B	NOVA: SVG Icon Renderer Selftest
+578	B	NOVA: Material System Selftest
+579	B	NOVA: Material-Standardtypen Selftest
+580	B	NOVA: Material-Effekt-Pipeline Selftest
+581	B	NOVA: Material-Animation Selftest
+582	B	NOVA: Material-Integration Selftest
+583	B	NOVA: Material-Performance Selftest
+584	B	NOVA: Material-Erweiterbarkeit Selftest
+599	B	NOVA: Graphics State Architecture Selftest
+602	B	NOVA: Scene Graph Selftest
+605	B	NOVA: Render Engine Selftest
+608	B	NOVA: Render Graph Selftest
+611	B	NOVA: Damage Tracking Selftest
+614	B	NOVA: Composition Layer Selftest
+617	B	NOVA: Display Protocol Selftest
+620	B	NOVA: Frame Scheduler Selftest
+623	B	NOVA: Material-Aware Rendering Selftest
+626	B	NOVA: Incremental Liquid Glass Selftest
+629	B	NOVA: Graphics Optimization Selftest
+632	B	NOVA: Graphics Performance Selftest
+635	B	NOVA: Taskbar Liquid Glass Selftest
+638	B	NOVA: Network Stack Selftest
+641	B	NOVA: Program Manager Selftest
+644	A	NOVA: Interrupt Subsystem Selftest
+648	A	NOVA: Timer Subsystem Selftest
+657	A	NOVA: Input System Selftest
+660	A	NOVA: Time Subsystem Selftest
+663	B	NOVA: Deferred Work Queue Selftest
+666	A	NOVA: IPC Queue Selftest
+669	A	NOVA: IPC Endpoint Manager Selftest
+672	B	NOVA: RPC Manager Selftest
+675	B	NOVA: IPC Channel Manager Selftest
+678	B	NOVA: IPC PubSub Manager Selftest
+681	B	NOVA: IPC Event Bus Manager Selftest
+684	B	NOVA: Device Manager Selftest
+687	B	NOVA: Driver Framework Selftest
+690	B	NOVA: VFS Bootstrap Selftest
+693	B	NOVA: Service Manager Selftest
+695	A	NOVA: NVMe Controller Selftest
+697	A	NOVA: AHCI Storage Selftest
+704	A	NOVA: GPT Partition Scanner Selftest
+751	A	NOVA: NovaFS Superblock+Bitmap Selftest
+752	A	NOVA: NovaFS B+-Tree Kern Selftest
+753	A	NOVA: NovaFS Pfadaufloesung Selftest
+754	A	NOVA: NovaFS Verzeichnislistung Selftest
+755	A	NOVA: NovaFS Extent/Read Selftest
+756	A	NOVA: NovaFS Journal+Write Selftest
+757	A	NOVA: NovaFS Objekt-Lifecycle Selftest
+758	B	NOVA: Desktop-Wallpaper Selftest
+779	A	NOVA: Scheduler Frame Selftest
+782	B	NOVA: Work Stealing Selftest
+785	B	NOVA: RT Scheduler Selftest
+788	A	NOVA: Fair Scheduler Selftest
+791	A	NOVA: QoS Scheduler Selftest
+807	A	NOVA: Scheduler-Threads 1/2 im Fair-Scheduler (CFS) eingetragen
+816	B	NOVA: Capability-Registry Selftest
+822	B	NOVA: Capability-Registry Produktions-Eintraege
+824	B	NOVA: ACPI HAL Selftest
+826	B	NOVA: Early Security Entropy Selftest
+829	B	NOVA: USB xHCI Selftest
+832	B	NOVA: Kernel Object Graph Selftest
+835	B	NOVA: Event Bus Selftest
+838	B	NOVA: Diagnostics Framework Selftest
+840	B	NOVA: Trace Ring Selftest
+842	B	NOVA: Performance Counters Selftest
+844	B	NOVA: Structured Log Ring Selftest
+846	B	NOVA: Introspection Registry Selftest
+848	B	NOVA: Sampling Profiler Selftest
+855	A	NOVA: Capability Core Selftest
+858	A	NOVA: Unified Object API Selftest
+860	A	NOVA: Capability Framework Selftest
+863	A	NOVA: CAP-Integration Selftest
+866	B	NOVA: Versioned Kernel Service ABI Selftest
+869	A	NOVA: Security Capability Manager Selftest
+877	A	NOVA: VFS-Syscall-Layer Selftest
+880	B	NOVA: Security Audit Log Selftest
+883	B	NOVA: Mandatory Access Control Selftest
+886	B	NOVA: Discretionary Access Control Selftest
+889	B	NOVA: Role-Based Access Control Selftest
+892	B	NOVA: Integration Pipelines Selftest
+895	B	NOVA: Power Manager ABI Selftest
+898	B	NOVA: Progressive Readiness Selftest
+901	A	NOVA: Exception Manager Selftest
+904	A	NOVA: System Call Interface Selftest
+907	B	NOVA: CSPRNG Entropy Pool Selftest
+910	B	NOVA: CPU Idle State Management Selftest
+913	B	NOVA: Thermal Throttle Policy Selftest
+916	B	NOVA: Identity Registry Selftest
+918	B	NOVA: Trust Anchor Chain Selftest
+921	B	NOVA: Adaptive Feedback Loop Selftest
+924	B	NOVA: Resource Admission Control Selftest
+927	B	NOVA: Execution Contract Selftest
+930	B	NOVA: RT Temporal Isolation Selftest
+933	B	NOVA: Privacy Label Policy Selftest
+936	B	NOVA: Retry Manager Selftest
+939	B	NOVA: Recovery Mode Manager Selftest
+942	B	NOVA: Runtime Verification Monitor Selftest
+950	B	NOVA: Self-Healing Selftest
+953	B	NOVA: System State Graph Selftest
+956	B	NOVA: Finite State Machine Selftest
+959	B	NOVA: Transaction Rollback Journal Selftest
+962	C	NOVA: Fault Injection Framework Selftest
+965	B	NOVA: Fault Classification Selftest
+968	B	NOVA: Recovery Policy Manager Selftest
+971	B	NOVA: Resilience Verification Selftest
+974	B	NOVA: State Snapshot Selftest
+977	B	NOVA: State History Ring Selftest
+980	B	NOVA: State Reconciliation Selftest
+983	B	NOVA: Transaction Log Selftest
+986	B	NOVA: Transaction Barrier Selftest
+989	B	NOVA: Transaction Compensation Selftest
+992	B	NOVA: Redundancy Manager Selftest
+995	C	NOVA: Chaos Engine Selftest
+998	B	NOVA: Resilience Isolation Selftest
+1001	B	NOVA: Resource Accounting Selftest
+1004	B	NOVA: Resource Guarantee Selftest
+1007	B	NOVA: Resource Reclaim Selftest
+1010	B	NOVA: Self-Diagnosis Selftest
+1013	B	NOVA: Self-Configuration Selftest
+1016	B	NOVA: Adaptive Prediction Selftest
+1019	B	NOVA: Self-Optimization Selftest
+1022	A	NOVA: Self-Protection Selftest
+1025	B	NOVA: Resource Reservation Selftest
+1028	B	NOVA: Autonomy Constraint Engine Selftest
+1031	B	NOVA: Autonomy Policy Manager Selftest
+1034	B	NOVA: Adaptive Scheduler Selftest
+1037	B	NOVA: State Versioning Selftest
+1040	B	NOVA: State Actual Store Selftest
+1043	B	NOVA: State Desired Store Selftest
+1046	B	NOVA: Transaction Resource Manager Selftest
+1049	B	NOVA: Transaction System Coordinator Selftest
+1052	B	NOVA: Resource Arbitration Selftest
+1055	B	NOVA: Adaptive Cache Manager Selftest
+1058	B	NOVA: Adaptive Power Manager Selftest
+1061	B	NOVA: Policy Learning Engine Selftest
+1064	B	NOVA: Prediction Error Tracker Selftest
+1067	B	NOVA: Adaptive Prefetch Engine Selftest
+1070	B	NOVA: Adaptive Preload Manager Selftest
+1073	B	NOVA: Adaptive Storage Manager Selftest
+1076	B	NOVA: Adaptive Network Manager Selftest
+1079	B	NOVA: User Override Manager Selftest
+1082	B	NOVA: Resource Deadline Manager Selftest
+1085	B	NOVA: Resource Economy Manager Selftest
+1088	B	NOVA: Resource Energy Manager Selftest
+1091	B	NOVA: Resource Latency Monitor Selftest
+1094	B	NOVA: State Global Store Selftest
+1097	B	NOVA: Transaction Config Manager Selftest
+1100	B	NOVA: Tx MultiService Coordinator Selftest
+1103	B	NOVA: Temporal Invariant Verifier Selftest
+1106	B	NOVA: Information Flow Verifier Selftest
+1109	B	NOVA: Capability Safety Verifier Selftest
+1112	B	NOVA: Memory Safety Verifier Selftest
+1115	A	NOVA: Synchronisation Bootstrap Selftest
+1118	B	NOVA: Synchronisation Erweiterung (Mutex/Cond/WQ/RCU) Selftest
+1121	B	NOVA: Futex Selftest
+1124	B	NOVA: Deadlock Detection Selftest
+1127	B	NOVA: Priority Inheritance Mutex Selftest
+1130	B	NOVA: Interrupt Manager 1.0 Selftest
+1133	B	NOVA: Kernel Module Loader Selftest
+1136	B	NOVA: Task Scope Manager Initialize
+1137	B	NOVA: Task Scope Manager Selftest
+1140	A	NOVA: Task Manager Selftest
+1143	A	NOVA: Task Deadline Manager Selftest
+1146	B	NOVA: Task Group Manager Selftest
+1149	A	NOVA: Thread Manager Initialize
+1150	A	NOVA: Thread Manager Selftest
+1160	A	NOVA: Compositor Thread Start
+1181	A	NOVA: Input Thread Start
+1191	A	NOVA: Desktop Shell Selftest
+1203	A	NOVA: Desktop Shell Show
+1204	A	NOVA: Desktop Shell Thread Start
+1218	B	NOVA: Progressive Readiness Thread Start
+1222	B	NOVA: SMP/AP-Aktivierung Initialize
+1223	B	NOVA: SMP/AP-Aktivierung Selftest
+1229	A	NOVA: Ring-3-Bootstrap (GDT/TSS/User-Pages) Initialize
+1230	A	NOVA: Ring-3-Bootstrap Selftest
+1240	A	NOVA: NEF Loader Selftest
+1298	C	NOVA: NEF Testprogramm 'Hello Nova' auf NovaFS anlegen
+1305	C	NOVA: NEF Testprogramm 'Hello Nova' spawnen
+1399	C	NOVA: NEF Testprogramm 'Library Test' auf NovaFS anlegen
+1408	C	NOVA: NEF Testprogramm 'Library Test' spawnen
+1420	C	NOVA: NEF Testprogramm 'Library Test' Import aufgeloest
+1470	C	NOVA: NEF Testprogramm 'Memory Test' auf NovaFS anlegen
+1478	C	NOVA: NEF Testprogramm 'Memory Test' spawnen
+1502	C	NOVA: NEF Testprogramm 'Memory Test' Speicherinhalt korrekt
+1581	C	NOVA: NEF Testprogramm 'File Test' auf NovaFS anlegen
+1589	C	NOVA: NEF Testprogramm 'File Test' spawnen
+1596	C	NOVA: NEF Testprogramm 'File Test' Capabilities gewaehrt
+1620	C	NOVA: NEF Testprogramm 'Thread Test' zweite Instanz spawnen
+1639	C	NOVA: NEF Testprogramm 'Thread Test' Prozessisolation
+1693	C	NOVA: NEF Testprogramm 'Thread Test' gleiche virtuelle Adresse getrennt
+1743	C	NOVA: paging_destroy_address_space() Stress (32 Zyklen, kein PMM-Leck)
+1810	C	NOVA: NovaLang Testprogramm 'Hello NovaLang' auf NovaFS anlegen
+1818	C	NOVA: NovaLang Testprogramm 'Hello NovaLang' spawnen
+1865	C	NOVA: NovaLang Testprogramm 'Hello Variables' auf NovaFS anlegen
+1873	C	NOVA: NovaLang Testprogramm 'Hello Variables' spawnen
+1932	C	NOVA: NovaLang Testprogramm 'Hello If' auf NovaFS anlegen
+1940	C	NOVA: NovaLang Testprogramm 'Hello If' spawnen
+2200	C	NOVA: NovaLang Testprogramm 'Hello Syscall' auf NovaFS anlegen
+2208	C	NOVA: NovaLang Testprogramm 'Hello Syscall' spawnen
+2281	C	NOVA: NovaLang Testprogramm 'Hello Vfs' auf NovaFS anlegen
+2289	C	NOVA: NovaLang Testprogramm 'Hello Vfs' spawnen
+2372	C	NOVA: NovaLang Testprogramm 'Hello While' auf NovaFS anlegen
+2380	C	NOVA: NovaLang Testprogramm 'Hello While' spawnen
+2480	C	NOVA: NovaLang Testprogramm 'Hello Bytes' auf NovaFS anlegen
+2488	C	NOVA: NovaLang Testprogramm 'Hello Bytes' spawnen
+2509	B	NOVA: NovaShell - Verzeichnis /System anlegen
+2521	B	NOVA: NovaShell - Verzeichnis /System/Apps anlegen
+2533	B	NOVA: NovaShell - Verzeichnis /System/Apps/Shell anlegen
+2555	B	NOVA: NovaShell - greeting.txt anlegen
+2953	B	NOVA: NovaShell - NovaShell.nef anlegen
+2961	B	NOVA: NovaShell - spawnen
+2973	A	NOVA: Userspace-Shell Prozesse Initialize
+2974	A	NOVA: Userspace-Shell Prozesse Selftest

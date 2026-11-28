@@ -1,0 +1,32 @@
+' "Hello Double" - v0.22-Beweisprogramm (siehe NOVALANG_SPEC_v0.22.md):
+' beweist ECHTE Laufzeit-Gleitkomma-Arithmetik (SSE2 movsd/addsd/subsd/
+' mulsd/divsd) statt der rein compile-time-aufgeloesten "Const ... As
+' Double" aus v0.20. Teil des "Nova Standard Library"-Auftrags - das
+' Gleitkomma-Fundament, das fast die gesamte Nova.Math-Bibliothek
+' braucht (Konstanten, Sqrt, Trigonometrie, Statistik, Geometrie, ...).
+'
+' c = a + b * 2.0 - 1.0 / 4.0, LINKS-NACH-RECHTS (KEINE Operator-
+' Praezedenz, siehe Spec): ((((3.5 + 2.25) * 2.0) - 1.0) / 4.0)
+'                         = ((5.75 * 2.0) - 1.0) / 4.0
+'                         = (11.5 - 1.0) / 4.0
+'                         = 10.5 / 4.0
+'                         = 2.625
+' ToInt(c) schneidet Richtung Null ab -> 2 (beweisbar ueber die
+' bestehende Integer-/If-Maschinerie, ohne eigene Double-Vergleiche).
+Module HelloDouble
+
+Function Main() As Int32
+    Dim a As Double = 3.5
+    Dim b As Double = 2.25
+    Dim c As Double = a + b * 2.0 - 1.0 / 4.0
+    Dim truncated As Integer = 0
+    truncated = ToInt(c)
+    If truncated = 2 Then
+        Console.WriteLine("double arithmetic is correct")
+    Else
+        Console.WriteLine("double arithmetic is WRONG")
+    End If
+    Return 0
+End Function
+
+End Module

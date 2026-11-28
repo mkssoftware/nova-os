@@ -161,6 +161,74 @@ typedef struct {
     uint32_t result_pid; /* out */
 } syscall_spawn_args_t;
 
+/* Capability-Registry (2026-11-27, kernel/newkernel/capreg.h) - macht
+   capreg_register_process() Ring-3-aufrufbar: ein laufender NEF-Prozess
+   kann sich selbst als Anbieter einer Vision-Capability eintragen.
+   state wird DIREKT auf CAPREG_STATE_LOADED gesetzt (nicht REGISTERED) -
+   anders als capreg_register() fuer eingebaute Kernel-Capabilities gibt
+   es hier KEINE Discovery-vor-Ausfuehrung-Phase: da NEF (bewusst, siehe
+   feedback_nef_format_frozen.md) KEIN Manifest-Format bekommt, kann der
+   Kernel von einer Capability eines NEF-Programms erst erfahren, NACHDEM
+   dessen Code bereits laeuft und diesen Syscall selbst aufruft - der
+   Code ist zu diesem Zeitpunkt also per Definition schon geladen. Das
+   ist eine bewusste, dauerhafte Architekturgrenze dieses Ansatzes, keine
+   voruebergehende Luecke. owner_pid wird NICHT vom Aufrufer uebergeben,
+   sondern IMMER auf caller_pid gesetzt (gleiches Confinement-Prinzip wie
+   bei SYSCALL_CORE_SPAWN) - und beim Prozessende automatisch wieder
+   entfernt (process_reap() -> capreg_release_owned(), siehe process.c).
+   EDX = Pointer auf syscall_capreg_register_args_t. */
+#define SYSCALL_CORE_CAPABILITY_REGISTER      19u
+
+typedef struct {
+    uint32_t name_addr;
+    uint32_t name_len;
+    uint32_t input_type;
+    uint32_t output_type;
+    uint32_t required_security_caps;
+    uint32_t out_id; /* out */
+} syscall_capreg_register_args_t;
+
+/* Macht capreg_mark_active_owned()/_mark_idle_owned() Ring-3-aufrufbar -
+   ein NEF-Prozess kann damit seiner per SYSCALL_CORE_CAPABILITY_REGISTER
+   angemeldeten Capability den echten Laufzeit-Zustand ACTIVE (waehrend
+   er die beworbene Funktion tatsaechlich ausfuehrt) bzw. wieder LOADED
+   (danach) geben - derselbe Vision-Abschnitt-11-Lebenszyklus, der fuer
+   die eingebauten Kernel-Capabilities bereits in svgicon.c/render2d.c/
+   novafs.c verdrahtet ist (siehe capreg.h), jetzt auch fuer
+   Prozess-Capabilities. EDX = Capability-ID, ESI = Richtung (0 =
+   aktivieren, 1 = wieder inaktiv). owner_pid wird NICHT vom Aufrufer
+   uebergeben, sondern IMMER caller_pid - capreg_mark_*_owned() lehnt
+   jede ID ab, die nicht diesem Prozess gehoert (gleiches Confinement-
+   Prinzip wie bei SYSCALL_CORE_CAPABILITY_REGISTER). */
+#define SYSCALL_CORE_CAPABILITY_ACTIVATE      20u
+#define SYSCALL_CAPABILITY_DIRECTION_ACTIVE   0u
+#define SYSCALL_CAPABILITY_DIRECTION_IDLE     1u
+
+/* Macht capreg_resolve_best_chain() (kernel/newkernel/capreg.h, Vision
+   Abschnitt 4 - objektive Ketten-Bewertung) Ring-3-aufrufbar: ein
+   NEF-Prozess kann damit fragen "welche Capability sollte ich zuerst
+   aufrufen, um aus input_type letztlich target_type zu erhalten" - der
+   erste echte Verbraucher der Ketten-Bewertung ausserhalb des Kernels
+   selbst. Liefert bewusst NUR die erste ID der besten Kette plus deren
+   Laenge/Bewertung zurueck, NICHT die komplette Pfad-ID-Liste - ein
+   Mechanismus, mit dem ein Ring-3-Prozess eine beliebige Capability-ID
+   tatsaechlich AUFRUFT, existiert noch nicht (eigenes, groesseres
+   Folgeprojekt), ein mehrelementiges Array ueber das enge
+   Syscall-Pointer-Fenster (siehe feedback_syscall_pointer_window.md)
+   zurueckzugeben waere also Vorgriff auf eine Faehigkeit, die es noch
+   nicht gibt. Die Pfad-Rekursion selbst laeuft komplett auf dem
+   Kernel-Stack, nie in einem Ring-3-Puffer. EDX = Pointer auf
+   syscall_capreg_resolve_args_t. */
+#define SYSCALL_CORE_CAPABILITY_RESOLVE        21u
+
+typedef struct {
+    uint32_t input_type;
+    uint32_t target_type;
+    uint32_t out_first_id;  /* out: ID der zuerst aufzurufenden Capability */
+    uint32_t out_chain_len; /* out */
+    uint32_t out_score;     /* out */
+} syscall_capreg_resolve_args_t;
+
 /* NPSPEC-DISPLAY-ARCH-0003/0004 (Display-Protokoll/Client-Kommunikation),
    reduziert auf einen festen Satz Operationen ueber denselben int-0x80-
    Dispatch-Mechanismus wie SYSCALL_SERVICE_CORE (NICHT ueber die globale

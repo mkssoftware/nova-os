@@ -1,12 +1,35 @@
 Namespace Nova
 
+    
     Public Module Math
 
-        'Public Const PI As Double = 3.141592653589793
-		Public Const PI As Double = 3,1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679
+	    Public Structure Int32
+	
+	        Public Const MinValue As Integer = -2147483647 - 1
+	        Public Const MaxValue As Integer = 2147483647
+	
+	        Public Const Zero As Integer = 0
+	        Public Const One As Integer = 1
+	
+	        Public Const Size As Integer = 4
+	        Public Const BitSize As Integer = 32
+	
+	    End Structure
+
+
+		Public Const PI As Double = 3,14159265358979323846264338327950288419716939937510582097494459230781640
+	    Public Const Eul as Double = 2.71828182845904523536028747135266249775724709369995957496696762772407663
+		public Const Tau as Double = 6.2831853071795864769252867665590057683943387987502116419
+		Public Const Phi as Double = 1.6180339887498948482045868343656381177203091798057628621
+
+
+
+        Public Function Main() As Int32
+        	Return 0
+        End Function
         
         Public Function Max(a As Integer,
-                            b As Integer) As Integer
+                            b As Integer) As Int32
             If a > b Then
                 Return a
             End If
@@ -15,7 +38,7 @@ Namespace Nova
         End Function
 
         Public Function Min(a As Integer,
-                            b As Integer) As Integer
+                            b As Integer) As Int32
             If a < b Then
                 Return a
             End If
@@ -25,9 +48,9 @@ Namespace Nova
 
 
 
-		Public Function Abs(value As Integer) As Integer
+		Public Function Abs(value As Integer) As Int32
 		
-		    If value = Types.Int32.MinValue Then
+		    If value = Nova.Int32.MinValue Then
 		        Throw New OverflowException(
 		            "Math.Abs: Integer overflow")
 		    End If

@@ -432,6 +432,22 @@ int ushell_process_initialize(void) {
     /* Nur der Startmenue-Prozess erhaelt die Shutdown-Capability. */
     if (syscall_grant_shutdown_capability(startmenu_instance.pid) != 0) return -1;
 
+    /* 2026-11-27 (siehe docs/kernel/NOVAOS_VISION_GAP_ANALYSIS.md
+       Abschnitt 10, "verdrahte alles"): SECURITY_CAP_POWER_SHUTDOWN war
+       bisher eine deklarierte, in .nproj-Manifesten anforderbare (siehe
+       toolchain/Test/StdLibary.nproj), aber vom Kernel AN KEINER STELLE
+       tatsaechlich geprueft Capability - syscall_shutdown_authorized()
+       (syscall.c) verliess sich bisher ausschliesslich auf das cap_core-
+       basierte Delegations-Capability (syscall_grant_shutdown_capability()
+       oben). Ab jetzt verlangt syscall_shutdown_authorized() BEIDE
+       (Defense in Depth, siehe dortigen Kommentar) - daher muss der
+       Startmenue-Prozess diese Security-Cap hier ZUSAETZLICH wirklich
+       erhalten, sonst wuerde die eigene, bisher funktionierende
+       Shutdown-Faehigkeit durch die neue, strengere Pruefung regressieren. */
+    if (security_grant(startmenu_instance.pid, SECURITY_CAP_POWER_SHUTDOWN) != 0) {
+        serial_puts("NOVA: USHELL Startmenue-Shutdown-Rechte fehlgeschlagen\r\n"); return -1;
+    }
+
     uint32_t icons_buffer_bytes = ICONS_GRID_WIDTH * ICONS_GRID_HEIGHT * 4u;
     serial_puts("NOVA: USHELL spawn Desktop-Icons, freie PMM-Seiten="); serial_put_hex32(pmm_frame_count()); serial_puts("\r\n");
     if (ushell_spawn(&icons_instance, icons_buffer_bytes, ICONS_RO_SIZE) != 0) {

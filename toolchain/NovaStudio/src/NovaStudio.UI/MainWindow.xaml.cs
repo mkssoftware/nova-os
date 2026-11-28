@@ -440,8 +440,22 @@ public partial class MainWindow : Window
         string nef = Path.Combine(_repoRoot, "tools", "nef", "nef.exe");
         string prefix = Path.ChangeExtension(currentFilePath, null)!;
 
-        var (ok1, out1) = RunProcess(novac, $"\"{currentFilePath}\" -o \"{prefix}\"");
-        AppendBuildOutput($"> novac \"{currentFilePath}\" -o \"{prefix}\"");
+        // v0.18 (siehe NOVALANG_SPEC_v0.18.md): Const-Bibliotheksdateien
+        // des aktuellen Projekts (NovaProject.ReferenceFiles) werden als
+        // "--ref" an novac weitergegeben, NUR wenn das Projekt der
+        // gerade gebauten Datei entspricht (sonst z.B. beim Bauen einer
+        // projektfremden Datei falsche/fehlende Referenzen) - siehe
+        // NovaProject.ReferenceFileFullPaths.
+        string refArgs = "";
+        if (_currentProject != null &&
+            string.Equals(Path.GetFullPath(_currentProject.MainFileFullPath), Path.GetFullPath(currentFilePath), StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var refPath in _currentProject.ReferenceFileFullPaths)
+                refArgs += $" --ref \"{refPath}\"";
+        }
+
+        var (ok1, out1) = RunProcess(novac, $"\"{currentFilePath}\" -o \"{prefix}\"{refArgs}");
+        AppendBuildOutput($"> novac \"{currentFilePath}\" -o \"{prefix}\"{refArgs}");
         AppendBuildOutput(out1);
         ParseNovacErrors(out1);
 
@@ -1172,10 +1186,18 @@ public partial class MainWindow : Window
         ("Then", "Schlüsselwort: Teil von If"),
         ("Else", "Schlüsselwort: Teil von If"),
         ("While", "Schlüsselwort: Schleife mit Vorabbedingung"),
+        ("Namespace", "Schlüsselwort: umschließt genau ein Module (v0.17, noch rein strukturell, keine Mehrdatei-Auflösung)"),
+        ("Public", "Schlüsselwort: Sichtbarkeitsmodifikator (v0.17, geparst, noch nicht erzwungen)"),
+        ("Private", "Schlüsselwort: Sichtbarkeitsmodifikator (v0.17, geparst, noch nicht erzwungen)"),
+        ("Const", "Schlüsselwort: compile-time-konstante Integer-Variable (v0.17, Zuweisung wird abgelehnt)"),
+        ("Structure", "Schlüsselwort: reiner Const-Behälter in einer --ref-Referenzdatei (v0.18, kein echter Typ)"),
+        ("Throw New", "Schlüsselwort: gibt eine Nachricht aus - innerhalb eines Try abgefangen (v0.21), sonst hält der Prozess danach dauerhaft an (v0.19)"),
+        ("Try / Catch", "Schlüsselwort: fängt jeden 'Throw' im Try-Körper ab und führt den Catch-Körper aus (v0.21, nicht verschachtelbar, kein Exception-Objektmodell)"),
         ("Integer", "Typ: Ganzzahl-Variable"),
         ("String", "Typ: Zeichenkette"),
         ("Buffer", "Typ: roher Speicherpuffer"),
         ("Int32", "Typ: einzig unterstützter Function-Rückgabetyp"),
+        ("Double", "Typ: NUR für 'Const ... As Double' (v0.20) - compile-time-konstant, kein Laufzeittyp, nur über Zeichenkettenverkettung (&) lesbar"),
         ("Console.WriteLine", "Builtin: gibt eine Zeichenkette aus"),
         ("WriteBuffer", "Builtin: schreibt einen Puffer"),
         ("AddressOf", "Builtin: liefert eine Adresse"),

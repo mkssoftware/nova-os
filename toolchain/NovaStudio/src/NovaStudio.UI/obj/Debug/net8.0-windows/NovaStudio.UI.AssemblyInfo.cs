@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("NovaStudio.UI")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5c5c3f3995098411ec1e712dc7e55dca8583d529")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c19a4c0dc6506fe87d3cd226305840e13bad5296")]
 [assembly: System.Reflection.AssemblyProductAttribute("NovaStudio.UI")]
 [assembly: System.Reflection.AssemblyTitleAttribute("NovaStudio.UI")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

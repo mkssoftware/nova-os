@@ -8,15 +8,65 @@
 #include "resilience.h"
 #include "paging.h"
 #include "ring3.h"
+#include "sync.h"
 
 extern uint8_t stack_top[] __asm__("stack_top");
 
 #define CODE_SEGMENT 0x08u
 #define DATA_SEGMENT 0x10u
 
+/* SCHEDULER_DEFAULT_PRIORITY: siehe scheduler.h (von kmain.c und dieser
+   Datei gemeinsam genutzt). Bewusst eine einzige, gleiche Prioritaet fuer
+   alle dauerhaften Produktions-Slots (< SCHED_RT_THRESHOLD, siehe dort),
+   da RT_POLICY_EDF hier KEINE Deadline-Auffrischung kennt
+   (rt_check_deadline markiert nur Misses, erzeugt aber nie eine neue
+   Deadline) - mehr als ein dauerhaft dort eingetragener Prozess wuerde
+   die anderen RT-Eintraege fuer immer verhungern lassen (statische, nie
+   steigende Deadline gewinnt ewig gegen alle spaeter registrierten). CFS
+   dagegen rotiert bei gleichem Gewicht ueber die jeweils kleinste
+   vruntime echt und sicher - siehe scheduler_on_tick()s CFS-Zweig fuer
+   die Begruendung von CFS_VRUNTIME_QUANTUM. */
+#define CFS_VRUNTIME_QUANTUM 1000u
+
 /* --------------------------------------------------------------------- */
 /* Haupt-Scheduler (Frame-Aufbau + echter Round-Robin-Taskwechsel)        */
 /* --------------------------------------------------------------------- */
+
+/* Vorgezogen aus den RT-/CFS-Abschnitten weiter unten (2026-11-27): die
+   Typen/Tabellen muessen vor scheduler_on_tick() sichtbar sein, da dessen
+   neue RT/CFS-Bruecke rt_table[]/cfs_table[] direkt liest (siehe dort). */
+#define RT_STATE_FREE 0u
+#define RT_STATE_READY 1u
+
+typedef struct {
+    uint32_t id;
+    uint32_t state;
+    uint32_t owner;
+    uint32_t deadline;
+    uint32_t priority;
+    uint32_t policy;
+} rt_record_t;
+
+static rt_record_t rt_table[RT_CAPACITY];
+static uint32_t rt_next_id = 0;
+static uint32_t rt_miss_count = 0;
+static int rt_ready = 0;
+
+#define CFS_STATE_FREE     0u
+#define CFS_STATE_RUNNABLE 1u
+
+typedef struct {
+    uint32_t id;
+    uint32_t state;
+    uint32_t owner;
+    uint32_t vruntime;
+    uint32_t weight;
+    uint32_t last_run;
+} cfs_record_t;
+
+static cfs_record_t cfs_table[CFS_CAPACITY];
+static uint32_t cfs_next_id = 0;
+static int cfs_ready = 0;
 
 static uint32_t scheduler_contexts[SCHEDULER_THREAD_COUNT];
 static int32_t thread_cpu_affinity[SCHEDULER_THREAD_COUNT]; /* -1 = beliebige CPU */
@@ -249,10 +299,51 @@ uint32_t scheduler_on_tick(uint32_t frame_ptr) {
         previous_slot = current;
     }
 
-    int32_t search_start = previous_slot;
+    /* RT/CFS-Bruecke (2026-11-27, Vision-"verdrahte alles"-Auftrag,
+       volle Ersetzung statt reinem Zusatzgewicht - siehe
+       project_vision_wiring_scheduler_rt_cfs.md fuer die volle
+       Begruendung inkl. der zwei dabei gefundenen, hier bereits
+       behobenen Gefahren: Verhungerungsluecke bei nur 8 RT/CFS-Plaetzen
+       fuer >20 reale Slots [behoben durch RT_CAPACITY/CFS_CAPACITY=
+       SCHEDULER_THREAD_COUNT], und der Elapsed/Weight-Rundung-auf-Null
+       Bug bei woertlich 1 Tick Elapsed-Wert [behoben durch das feste
+       CFS_VRUNTIME_QUANTUM unten]. rt_table[i].owner/cfs_table[i].owner
+       tragen hier bewusst die ECHTE scheduler_contexts[]-Slot-Nummer
+       statt einer PID - das IST die Bruecke zwischen beiden
+       Nummernraeumen. Bei leerer RT/CFS-Tabelle (unveraendert bis zum
+       ersten scheduler_admit_slot()-Aufruf) liefern beide Picks sofort
+       -1 und das Verhalten ist exakt wie vorher: reiner Round-Robin. */
     int32_t selected = -1;
+    int32_t via_rt_slot = -1;
+    int32_t via_cfs_slot = -1;
+
+    uint32_t rt_pick;
+    if (rt_select_next(&rt_pick) == 0) {
+        uint32_t candidate = rt_table[rt_pick].owner;
+        if (candidate != 0 && candidate < SCHEDULER_THREAD_COUNT &&
+            scheduler_contexts[candidate] != 0 && thread_running_on[candidate] == -1 &&
+            (thread_cpu_affinity[candidate] == -1 || thread_cpu_affinity[candidate] == 0)) {
+            selected = (int32_t)candidate;
+            via_rt_slot = (int32_t)rt_pick;
+        }
+    }
+
+    if (selected == -1) {
+        uint32_t cfs_pick;
+        if (cfs_pick_next(&cfs_pick) == 0) {
+            uint32_t candidate = cfs_table[cfs_pick].owner;
+            if (candidate != 0 && candidate < SCHEDULER_THREAD_COUNT &&
+                scheduler_contexts[candidate] != 0 && thread_running_on[candidate] == -1 &&
+                (thread_cpu_affinity[candidate] == -1 || thread_cpu_affinity[candidate] == 0)) {
+                selected = (int32_t)candidate;
+                via_cfs_slot = (int32_t)cfs_pick;
+            }
+        }
+    }
+
+    int32_t search_start = previous_slot;
     int32_t slot = previous_slot;
-    for (;;) {
+    while (selected == -1) {
         slot = (slot + 1 >= (int32_t)SCHEDULER_THREAD_COUNT) ? 0 : slot + 1;
         if (slot == search_start) break; /* alle Slots geprueft, keiner passt */
 
@@ -265,6 +356,27 @@ uint32_t scheduler_on_tick(uint32_t frame_ptr) {
     }
 
     if (selected != -1) {
+        if (via_rt_slot != -1) {
+            /* Reine Beobachtung/Statistik (Miss-Counter) - keine
+               Deadline-Auffrischung vorhanden, siehe SCHEDULER_DEFAULT_
+               PRIORITY-Kommentar oben: deshalb bewusst kein dauerhafter
+               Produktions-Verwender von RT, der Zweig bleibt aber echt
+               funktionsfaehig und getestet. */
+            rt_check_deadline((uint32_t)via_rt_slot, resilience_global_tick());
+        }
+        if (via_cfs_slot != -1) {
+            /* CFS_VRUNTIME_QUANTUM statt der rohen "1 Tick pro Aufruf":
+               cfs_update_vruntime() teilt elapsed_ticks durch das Gewicht
+               (1..256) - mit elapsed=1 wuerde jede ganzzahlige Division
+               bei Gewicht>1 IMMER auf 0 abrunden (vruntime wuerde nie
+               steigen, derselbe kleinste Index wuerde fuer immer
+               gewinnen - real genauso eine Verhungerungs-Falle wie die
+               Kapazitaetsluecke oben, nur spaeter beim Testen gefunden).
+               1000 ist gross genug, dass selbst das maximale Gewicht 256
+               noch einen von 0 verschiedenen Fortschritt (>=3) ergibt. */
+            cfs_update_vruntime((uint32_t)via_cfs_slot, CFS_VRUNTIME_QUANTUM);
+        }
+
         scheduler_current_thread = selected;
         thread_running_on[selected] = 0;
 
@@ -336,6 +448,11 @@ int scheduler_claim_dynamic_slot(uint32_t entry_point, int32_t cpu_affinity, uin
            dieses Slots (analog zur CR3-Zuruecksetzung oben). */
         thread_kernel_stack_top[slot] = (uint32_t)(uintptr_t)stack_top;
         *out_slot = slot;
+        /* Bei RT/CFS anmelden (siehe scheduler_admit_slot()) - Fehlschlag
+           ist NICHT fatal (Slot bleibt einfach unregistriert, faellt auf
+           den alten Round-Robin-Fallback zurueck), daher Rueckgabewert
+           bewusst ignoriert. */
+        scheduler_admit_slot(slot, SCHEDULER_DEFAULT_PRIORITY, QOS_CLASS_NORMAL);
         return 0;
     }
     return -1;
@@ -358,6 +475,7 @@ int scheduler_claim_dynamic_user_slot(uint32_t entry_point, uint32_t user_stack_
         thread_directory_phys[slot] = directory_phys;
         thread_kernel_stack_top[slot] = kernel_stack_top;
         *out_slot = slot;
+        scheduler_admit_slot(slot, SCHEDULER_DEFAULT_PRIORITY, QOS_CLASS_NORMAL);
         return 0;
     }
     return -1;
@@ -365,6 +483,7 @@ int scheduler_claim_dynamic_user_slot(uint32_t entry_point, uint32_t user_stack_
 
 void scheduler_release_dynamic_slot(uint32_t slot) {
     if (slot == 0 || slot >= SCHEDULER_THREAD_COUNT) return;
+    scheduler_withdraw_slot(slot);
     scheduler_contexts[slot] = 0;
     thread_cpu_affinity[slot] = -1;
     thread_running_on[slot] = -1;
@@ -397,6 +516,12 @@ uint32_t scheduler_slot_directory(uint32_t slot) {
     return thread_directory_phys[slot];
 }
 
+/* Bootstrap-Lock NUR fuer das unten beschriebene Zeitfenster - siehe
+   dort fuer die vollstaendige Begruendung (echtes, vor dieser Aenderung
+   unentdecktes Race Condition zwischen diesem Selbsttest und einem
+   realen Timer-Interrupt). */
+static volatile uint32_t scheduler_self_test_lock = SYNC_SPIN_UNLOCKED;
+
 int scheduler_self_test(void) {
     if (scheduler_frames_ready != 1) return -1;
     if (scheduler_contexts[1] == 0 || scheduler_contexts[2] == 0) return -1;
@@ -406,6 +531,39 @@ int scheduler_self_test(void) {
     if (f1[14] != (uint32_t)scheduler_thread1) return -1;
     if (f1[15] != CODE_SEGMENT) return -1;
     if (f1[16] != 0x00000202u) return -1;
+
+    /* ECHTES RACE CONDITION, hier behoben (2026-11-27, gefunden bei der
+       Untersuchung einer sporadischen, manchmal sogar dauerhaften Boot-
+       Verzoegerung "im Timer-/Interrupt-Bereich"): zum Zeitpunkt dieses
+       Aufrufs laufen bereits seit kmain.c's timer_initialize()+
+       interrupt_enable() (weit frueher im Boot) ECHTE PIT-IRQ0-Ticks -
+       interrupt_enable() wird nie wieder zurueckgenommen. Unten wird
+       scheduler_enabled KURZZEITIG auf 1 gesetzt, um scheduler_on_tick()
+       synchron und deterministisch zweimal direkt aufzurufen. OHNE
+       Interrupt-Sperre kann GENAU IN DIESEM Fenster ein REALER PIT-Tick
+       dazwischenfunken und seinerseits scheduler_on_tick() ueber den
+       Interrupt-Pfad aufrufen - mit denselben globalen Variablen
+       (scheduler_current_thread/thread_running_on/scheduler_contexts),
+       die der Selbsttest gerade synchron manipuliert. Da der Boot-Thread
+       (dieser Aufruf hier) selbst NIE ein registrierter Scheduler-Slot
+       ist (scheduler_current_thread bleibt bis zum spaeteren, echten
+       scheduler_enable()-Handoff -1, siehe scheduler.h), wuerde ein
+       solcher Wettlauf-Treffer den unterbrechenden Interrupt-Rueckweg
+       dauerhaft in scheduler_thread1/2 statt zurueck in diesen Selbsttest
+       lenken - der Boot-Thread verliert seinen Kontext fuer immer, OHNE
+       Absturz, nur sichtbar als Verzoegerung/Haengenbleiben genau an
+       dieser Stelle. Der Treffer ist selten (PIT taktet alle ~10ms, das
+       Zeitfenster hier ist wenige Mikrosekunden lang), was exakt die
+       beobachtete Sporadik erklaert. Fix: ECHTE Interrupt-Sperre (nicht
+       nur ein Lock-Wort - es gibt noch keinen zweiten Kern, der hier
+       konkurrieren koennte, die Gefahr ist ausschliesslich der
+       Interrupt-Pfad auf DIESER CPU) fuer die GESAMTE Dauer der
+       scheduler_enabled=1-Manipulation, inklusive des abschliessenden
+       scheduler_initialize()-Resets. sync_spin_lock_irqsave() liefert
+       dafuer exakt das richtige Primitiv (cli + gesichertes EFLAGS, hier
+       nur als IRQ-Schalter genutzt - der Lock selbst kann auf dieser
+       einzigen CPU nie contended sein). */
+    uint32_t self_test_irq_flags = sync_spin_lock_irqsave(&scheduler_self_test_lock);
 
     /* Beweis, dass scheduler_on_tick() beim Slot-Wechsel wirklich das
        Hardware-CR3 mitwechselt (siehe scheduler.h-Hinweis oben): Slot 1
@@ -421,8 +579,14 @@ int scheduler_self_test(void) {
        gerade eingelasteten Slots widerspiegeln. */
     uint32_t kernel_dir = paging_kernel_directory_physical();
     uint32_t dir_a, dir_b;
-    if (paging_create_address_space(&dir_a) != 0) return -1;
-    if (paging_create_address_space(&dir_b) != 0) return -1;
+    if (paging_create_address_space(&dir_a) != 0) {
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
+    if (paging_create_address_space(&dir_b) != 0) {
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
     scheduler_set_slot_directory(1, dir_a);
     scheduler_set_slot_directory(2, dir_b);
     scheduler_current_thread = -1;
@@ -431,14 +595,39 @@ int scheduler_self_test(void) {
     scheduler_enabled = 1;
 
     uint32_t frame_a = scheduler_on_tick(0);
-    if (frame_a != scheduler_contexts[1]) { scheduler_initialize(); return -1; }
-    if (paging_root_physical() != dir_a) { scheduler_initialize(); return -1; }
+    if (frame_a != scheduler_contexts[1]) {
+        scheduler_initialize();
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
+    if (paging_root_physical() != dir_a) {
+        scheduler_initialize();
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
 
     uint32_t frame_b = scheduler_on_tick(frame_a);
-    if (frame_b != scheduler_contexts[2]) { scheduler_initialize(); return -1; }
-    if (paging_root_physical() != dir_b) { scheduler_initialize(); return -1; }
+    if (frame_b != scheduler_contexts[2]) {
+        scheduler_initialize();
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
+    if (paging_root_physical() != dir_b) {
+        scheduler_initialize();
+        sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+        return -1;
+    }
 
     scheduler_initialize(); /* setzt scheduler_enabled auch wieder auf 0 */
+
+    /* Ab hier ist scheduler_enabled wieder 0 - ein realer Tick waere
+       wieder ein harmloses No-Op. Die Sperre kann also schon vor den
+       beiden letzten, rein lesenden Pruefungen fallen; sie bewusst erst
+       jetzt (statt frueher) zu loesen vereinfacht nur den Code (ein
+       einziger Entsperrpunkt fuer den Erfolgsfall), ohne das Zeitfenster
+       der eigentlichen Gefahr zu verlaengern. */
+    sync_spin_unlock_irqrestore(&scheduler_self_test_lock, self_test_irq_flags);
+
     if (paging_root_physical() != kernel_dir) return -1;
     if (scheduler_slot_directory(1) != kernel_dir || scheduler_slot_directory(2) != kernel_dir) return -1;
 
@@ -533,23 +722,6 @@ int worksteal_self_test(void) {
 /* RT-Scheduler (EDF / FIFO)                                             */
 /* --------------------------------------------------------------------- */
 
-#define RT_STATE_FREE 0u
-#define RT_STATE_READY 1u
-
-typedef struct {
-    uint32_t id;
-    uint32_t state;
-    uint32_t owner;
-    uint32_t deadline;
-    uint32_t priority;
-    uint32_t policy;
-} rt_record_t;
-
-static rt_record_t rt_table[RT_CAPACITY];
-static uint32_t rt_next_id = 0;
-static uint32_t rt_miss_count = 0;
-static int rt_ready = 0;
-
 void rt_scheduler_initialize(void) {
     for (uint32_t i = 0; i < RT_CAPACITY; ++i) {
         rt_table[i] = (rt_record_t){0};
@@ -608,6 +780,11 @@ int rt_check_deadline(uint32_t slot, uint32_t current_tick) {
     return -1;
 }
 
+void rt_task_release(uint32_t slot) {
+    if (slot >= RT_CAPACITY) return;
+    rt_table[slot] = (rt_record_t){0};
+}
+
 int rt_scheduler_self_test(void) {
     if (rt_ready != 1) return -1;
 
@@ -625,28 +802,24 @@ int rt_scheduler_self_test(void) {
     if (rt_check_deadline(slot_b, 600) == 0) return -1; /* 600 > 500: miss */
     if (rt_miss_count != 1) return -1;
 
+    /* AUFRAEUMEN (2026-11-27, wichtig): rt_table ist jetzt dieselbe,
+       echte Tabelle, die scheduler_on_tick() bei jedem Tick befragt
+       (siehe RT_CAPACITY-Kommentar in scheduler.h). slot_a/slot_b tragen
+       hier die synthetischen "PIDs" 1/2, die mit den echten
+       scheduler_contexts[]-Slots 1/2 (scheduler_thread1/2) KOLLIDIEREN
+       wuerden - ohne diese Freigabe wuerde der Selbsttest fuer immer
+       zwei falsche, nie neu berechnete Deadlines in der Produktions-
+       Tabelle hinterlassen und scheduler_thread2 dauerhaft bevorzugen,
+       alles andere verhungert. */
+    rt_task_release(slot_a);
+    rt_task_release(slot_b);
+
     return 0;
 }
 
 /* --------------------------------------------------------------------- */
 /* Fair-Scheduler (CFS-Analogon)                                          */
 /* --------------------------------------------------------------------- */
-
-#define CFS_STATE_FREE     0u
-#define CFS_STATE_RUNNABLE 1u
-
-typedef struct {
-    uint32_t id;
-    uint32_t state;
-    uint32_t owner;
-    uint32_t vruntime;
-    uint32_t weight;
-    uint32_t last_run;
-} cfs_record_t;
-
-static cfs_record_t cfs_table[CFS_CAPACITY];
-static uint32_t cfs_next_id = 0;
-static int cfs_ready = 0;
 
 void cfs_initialize(void) {
     for (uint32_t i = 0; i < CFS_CAPACITY; ++i) {
@@ -699,6 +872,11 @@ void cfs_update_vruntime(uint32_t slot, uint32_t elapsed_ticks) {
     cfs_table[slot].last_run = resilience_global_tick();
 }
 
+void cfs_task_release(uint32_t slot) {
+    if (slot >= CFS_CAPACITY) return;
+    cfs_table[slot] = (cfs_record_t){0};
+}
+
 int cfs_self_test(void) {
     if (cfs_ready != 1) return -1;
 
@@ -712,6 +890,13 @@ int cfs_self_test(void) {
     cfs_update_vruntime(slot_a, 10); /* 10 / weight=1 = 10 */
     if (cfs_pick_next(&selected) != 0) return -1;
     if (selected != slot_b) return -1; /* vruntime 0 < 10 */
+
+    /* AUFRAEUMEN - siehe rt_scheduler_self_test()-Kommentar: dieselbe
+       Kollisionsgefahr mit den echten Slots 1/2 (owner=1/2), seit
+       cfs_table die echte, von scheduler_on_tick() befragte Produktions-
+       tabelle ist. */
+    cfs_task_release(slot_a);
+    cfs_task_release(slot_b);
 
     return 0;
 }
@@ -808,4 +993,26 @@ int scheduler_admit_task(uint32_t owner, uint32_t priority, uint32_t qos_class, 
     if (weight < 1u) weight = 1u;
 
     return cfs_task_enqueue(owner, weight, out_slot);
+}
+
+int scheduler_admit_slot(uint32_t slot, uint32_t priority, uint32_t qos_class) {
+    if (slot == 0 || slot >= SCHEDULER_THREAD_COUNT) return -1;
+    uint32_t policy_slot;
+    /* owner = die echte Slot-Nummer (siehe scheduler.h-Kommentar) - das
+       ist die gesamte Bruecke. */
+    return scheduler_admit_task(slot, priority, qos_class, &policy_slot);
+}
+
+void scheduler_withdraw_slot(uint32_t slot) {
+    if (slot == 0 || slot >= SCHEDULER_THREAD_COUNT) return;
+    for (uint32_t i = 0; i < RT_CAPACITY; ++i) {
+        if (rt_table[i].state != RT_STATE_FREE && rt_table[i].owner == slot) {
+            rt_task_release(i);
+        }
+    }
+    for (uint32_t i = 0; i < CFS_CAPACITY; ++i) {
+        if (cfs_table[i].state != CFS_STATE_FREE && cfs_table[i].owner == slot) {
+            cfs_task_release(i);
+        }
+    }
 }

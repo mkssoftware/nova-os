@@ -8,8 +8,11 @@
    interrupt_dispatch_c angebunden - das wuerde echten Taskwechsel
    voraussetzen, der in scheduler.c bewusst nicht verdrahtet wurde (siehe
    scheduler.h). interrupt.c's Minimal-Dispatch (Exception = HALT) bleibt
-   unveraendert. exc_build_record stubbt Thread-/Prozess-ID als 0, da
-   per_cpu_current_thread/thread_table aus sync32.inc nicht portiert sind. */
+   unveraendert. exc_build_record stubbt die Thread-ID weiterhin als 0, da
+   per_cpu_current_thread/thread_table aus sync32.inc nicht portiert sind.
+   Die Prozess-ID ist seit 2026-11-26 ECHT (process_find_by_cr3(), siehe
+   exception.c) - NUR die Diagnose wurde angereichert, HALT bleibt das
+   einzige Verhalten bei einer Kernel-Exception (siehe obiger Absatz). */
 #ifndef NOVA_EXCEPTION_H
 #define NOVA_EXCEPTION_H
 

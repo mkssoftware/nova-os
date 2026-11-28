@@ -65,12 +65,24 @@ int selfprot_query(uint32_t source_id, uint32_t *out_count, uint32_t *out_quaran
 }
 
 int selfprot_self_test(void) {
-    if (selfprot_threat(1, SELFPROT_OVERFLOW, 2) != 0) return -1; /* 1. Treffer: gezaehlt */
-    if (selfprot_threat(1, SELFPROT_OVERFLOW, 2) == 0) return -1; /* 2. Treffer: quarantiert */
+    /* 2026-11-26: source_id MUSS ein grosser, garantiert nie echt
+       vergebener Sentinel sein (siehe feedback_general_allocator-Stil:
+       "Selbsttest-IDs IMMER grosse Sentinel-Werte") - selfprot_table ist
+       KEINE isolierte Testinstanz, sondern dieselbe Tabelle, die jetzt
+       auch von echten CPU-Exceptions (siehe interrupt.c) befuellt wird.
+       source_id=1 kollidierte hier real mit der allerersten echten PID
+       (process.c: process_next_pid startet bei 1) - jeder spaetere
+       echte Fehler von Prozess 1 waere sofort als "bereits quarantiert"
+       fehlinterpretiert worden, obwohl Prozess 1 nie selbst auffaellig
+       wurde. */
+    #define SELFPROT_SELFTEST_SENTINEL 0xFFFFFFF1u
+    if (selfprot_threat(SELFPROT_SELFTEST_SENTINEL, SELFPROT_OVERFLOW, 2) != 0) return -1; /* 1. Treffer: gezaehlt */
+    if (selfprot_threat(SELFPROT_SELFTEST_SENTINEL, SELFPROT_OVERFLOW, 2) == 0) return -1; /* 2. Treffer: quarantiert */
 
     uint32_t count, quarantined;
-    if (selfprot_query(1, &count, &quarantined) != 0) return -1;
+    if (selfprot_query(SELFPROT_SELFTEST_SENTINEL, &count, &quarantined) != 0) return -1;
     if (count != 2 || quarantined != 1) return -1;
+    #undef SELFPROT_SELFTEST_SENTINEL
 
     return 0;
 }

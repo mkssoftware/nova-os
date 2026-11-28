@@ -20,6 +20,20 @@ public sealed class NovaProject
     public string MainFile { get; set; } = "main.nova";
 
     /// <summary>
+    /// Pfade (relativ zum Projektordner) von Const-Bibliotheksdateien
+    /// (v0.18, siehe NOVALANG_SPEC_v0.18.md: "Namespace"+"Structure"+
+    /// "Const" - KEINE Functions/Dim/Laufzeitzustand) - jede davon wird
+    /// beim "Erstellen" als "--ref" an novac.exe weitergegeben (siehe
+    /// OnBuildClick in MainWindow.xaml.cs), damit die Hauptdatei
+    /// qualifizierte Konstanten wie "Nova.Types.Int32.MinValue" aus
+    /// einer ANDEREN Datei referenzieren kann.
+    /// </summary>
+    public List<string> ReferenceFiles { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<string> ReferenceFileFullPaths => ReferenceFiles.Select(r => Path.Combine(ProjectDirectory, r));
+
+    /// <summary>
     /// Namen (SECURITY_CAP_*, siehe CapabilityCatalog.cs) der Capabilities,
     /// die beim naechsten "Erstellen" echt als NEF-CAPABILITIES-Section
     /// (nef.h: NEF_SECTION_CAPABILITIES, 4-Byte-Bitmaske) in die erzeugte
@@ -48,7 +62,7 @@ public sealed class NovaProject
 
     public void Save()
     {
-        var json = JsonSerializer.Serialize(new { Name, MainFile, RequestedCapabilities },
+        var json = JsonSerializer.Serialize(new { Name, MainFile, RequestedCapabilities, ReferenceFiles },
             new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(ProjectFilePath, json);
     }

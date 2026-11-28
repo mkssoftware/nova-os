@@ -338,29 +338,38 @@ void nef_compute_signature(const uint8_t *buf, uint32_t signed_len,
 int nef_verify_signature(const uint8_t *buf, uint32_t buf_len, const nef_header_t *hdr,
                           const nef_section_entry_t *sections, uint32_t section_count);
 
-/* ---- Dynamisches Linken (Phase 5, Minimalversion) --------------------
+/* ---- Dynamisches Linken (Phase 5 Minimalversion -> Phase 6, siehe
+   nef_loader.h fuer die vollstaendige Beschreibung der aktuellen
+   Faehigkeiten) --------------------------------------------------------
 
    Dieser Kernel hat KEINEN gemeinsam genutzten Adressraum zwischen
    Prozessen (jeder Prozess bekommt sein eigenes Page-Directory, siehe
-   paging_create_address_space in paging.h) - eine "Bibliothek" ist
-   daher keine systemweit geteilte Ressource, sondern wird PRO
-   importierendem Prozess PRIVAT in dessen eigenen Adressraum
-   nachgemappt (jeder Prozess bekommt seine eigene physische Kopie der
-   Bibliotheks-Sections - kein Speicher wird zwischen Prozessen
-   tatsaechlich geteilt, trotz NEF_SEC_FLAG_SHARED, das fuer eine
-   spaetere Phase mit echtem Seiten-Teilen reserviert bleibt).
+   paging_create_address_space in paging.h) - "echtes Seiten-Teilen"
+   bedeutet hier: derselbe PHYSISCHE Rahmen wird in mehrere Adressraeume
+   gemappt (siehe nef_loader.c g_shared_libraries[]), nicht ein
+   gemeinsamer Adressraum. Seit Phase 6 (2026-11-28) wird NEF_SEC_FLAG_
+   SHARED (dieses Bit war genau dafuer bereits seit Phase 5 reserviert)
+   vom Loader tatsaechlich ausgewertet: eine Bibliotheks-Section mit
+   diesem Flag wird NUR BEIM ERSTEN Import physisch alloziert und von
+   jedem weiteren Importeur als dieselbe physische Seite nachgemappt
+   (refgezaehlt). Sections OHNE dieses Flag (typischerweise schreibbare
+   DATA/BSS, also privater globaler Zustand) bekommen weiterhin JEDER
+   Importeur seine eigene frische physische Kopie.
 
-   Aufloesung erfolgt per ORDINAL (Positions-Index in der EXPORTS-
-   Tabelle), NICHT per Namen - kein Namens-Hashing/keine Stringtabelle
-   in dieser Minimalversion. Genau EINE Bibliotheksdatei pro Executable
-   wird unterstuetzt (kein Abhaengigkeitsgraph mehrerer Bibliotheken
-   untereinander, keine transitiven Importe - eine Bibliothek mit einer
-   eigenen nichtleeren IMPORTS-Section wird vom Loader abgelehnt). Das
-   ist bewusst die kleinste echte, funktionierende Form von dynamischem
-   Linken fuer dieses Prozessmodell - kein Vortaeuschen, aber auch keine
-   Ueberkonstruktion ueber den tatsaechlichen Bedarf hinaus. Eine
-   spaetere Phase kann dies auf Namen+mehrere Bibliotheken+echtes
-   Seiten-Teilen erweitern.
+   Aufloesung erfolgt per ORDINAL (Positions-Index im FLACHEN,
+   aufsummierten Exportraum der im eigenen MANIFEST in Reihenfolge
+   gelisteten Bibliotheken), NICHT per Namen - kein Namens-Hashing/keine
+   Stringtabelle in dieser Phase. Ein Modul (Executable ODER Bibliothek)
+   kann MEHRERE Bibliotheken importieren (MANIFEST = ein oder mehrere
+   NEF_LIBRARY_PATH_MAX-Byte-Pfade, siehe nef_loader.h NEF_LOADER_MAX_
+   IMPORTED_LIBRARIES), und eine importierte Bibliothek kann selbst
+   wieder Bibliotheken importieren (Transitivitaet, mit Zyklenerkennung
+   und einer Tiefenobergrenze, siehe nef_loader.h NEF_LOADER_MAX_IMPORT_
+   DEPTH). Namens-basiertes Symbol-Lookup und automatische Pfad-
+   Auffindung (statt eines im MANIFEST fest eingetragenen absoluten
+   Pfads) bleiben spaeteren Bausteinen vorbehalten - kein Vortaeuschen,
+   aber auch keine Ueberkonstruktion ueber den tatsaechlichen Bedarf
+   hinaus.
 
    EXPORTS-Section (einer Bibliothek, NEF_FLAG_DYNAMIC_LIBRARY statt
    NEF_FLAG_EXECUTABLE gesetzt): ein Array von NEF_EXPORT_ENTRY_SIZE-

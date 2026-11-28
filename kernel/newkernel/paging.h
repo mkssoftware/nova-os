@@ -71,6 +71,25 @@ uint32_t paging_root_physical(void);
    ist oder Paging noch nicht aktiv ist. */
 int paging_create_address_space(uint32_t *out_directory_phys);
 
+/* Gegenstueck zu paging_create_address_space() (2026-11-27, zweiter
+   Versuch nach dem am 2026-11-24 vollstaendig zurueckgenommenen ersten -
+   siehe paging.c fuer die Root-Cause-Analyse und docs/kernel/
+   NOVAOS_VISION_GAP_ANALYSIS.md Abschnitt 10/project_vision_wiring_*
+   fuer den Projekt-Kontext). Gibt NUR echt PRIVATISIERTE Seitentabellen
+   (siehe paging_map_page_into()-Kommentar: Copy-on-Write auf Tabellen-
+   Granularitaet) und deren darin gemappte Rahmen frei, sowie das
+   Directory selbst - NIEMALS eine mit dem Kernel-Basis-Adressraum noch
+   GETEILTE (nie privatisierte) Tabelle oder deren Rahmen, da die sonst
+   dem Kernel oder jedem anderen, diese Tabelle noch teilenden Adressraum
+   entzogen wuerden. 0 = Erfolg, -1 wenn directory_phys 0/der aktuell per
+   CR3 aktive/der Kernel-Basis-Adressraum selbst ist, Paging nicht aktiv
+   ist, oder pmm_free_page() waehrenddessen einen Fehler meldet (z.B. der
+   Doppelfreigabe-Schutz anschlaegt) - bricht in letzterem Fall SOFORT ab
+   (kein Weiterlaufen ueber eine erkannte Inkonsistenz hinweg), der Rest
+   bleibt bewusst als Leck bestehen statt moeglicherweise weiter zu
+   korrumpieren. */
+int paging_destroy_address_space(uint32_t directory_phys);
+
 /* Wie paging_map_page(), aber fuer einen EXPLIZIT angegebenen, nicht
    notwendigerweise gerade per CR3 aktiven Adressraum (directory_phys, von
    paging_create_address_space()) - funktioniert OHNE CR3-Wechsel, da

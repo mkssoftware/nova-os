@@ -134,9 +134,13 @@ static void serial_calibrate_tsc(void) {
     }
 }
 
-static void serial_put_timestamp(void) {
+uint32_t serial_elapsed_ms(void) {
     uint64_t elapsed_cycles = serial_rdtsc() - serial_boot_tsc;
-    uint32_t elapsed_ms = serial_udiv64_32(elapsed_cycles, serial_tsc_khz);
+    return serial_udiv64_32(elapsed_cycles, serial_tsc_khz);
+}
+
+static void serial_put_timestamp(void) {
+    uint32_t elapsed_ms = serial_elapsed_ms();
 
     serial_raw_putc('[');
 

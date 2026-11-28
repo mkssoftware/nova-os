@@ -11,7 +11,15 @@
 #ifndef NOVA_SERIAL_H
 #define NOVA_SERIAL_H
 
+#include <stdint.h>
+
 void serial_init(void);
+/* Millisekunden seit Boot, nach derselben TSC-Kalibrierung wie die
+   [NNNNms]-Zeilenpraefixe (siehe serial.c) - fuer bootprof.h, das damit
+   KEINE eigene Kalibrierung braucht und ab dem allerersten Aufruf in
+   kmain() (serial_init() selbst) praezise Zeitstempel liefern kann,
+   lange bevor timer_initialize()/PIT-Interrupts ueberhaupt laufen. */
+uint32_t serial_elapsed_ms(void);
 int serial_self_test(void); /* 0 = ok */
 void serial_putc(char c);
 void serial_puts(const char *s);

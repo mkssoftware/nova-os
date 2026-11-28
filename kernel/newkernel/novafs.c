@@ -3,6 +3,7 @@
 #include "novafs.h"
 #include "block.h"
 #include "pmm.h"
+#include "capreg.h"
 
 #define NOVAFS_SECTORS_PER_BLOCK 8u /* 4096 / 512 */
 #define NOVAFS_MAX_BITMAP_BLOCKS 4u
@@ -1627,8 +1628,8 @@ static int novafs_extent_allocate(uint32_t object_id, uint32_t logical_block,
    Port aus novafs_read. Loecher (Extent-Map liefert 0) werden als Nullen
    geliefert, ohne I/O. 0 = Erfolg, -1 wenn object_id keine Datei ist oder
    der Extent-/Datenbereich beschaedigt ist. */
-int novafs_read(uint32_t object_id, uint32_t offset, uint32_t length, uint8_t *out_buffer,
-                 uint32_t *out_bytes_read) {
+static int novafs_read_impl(uint32_t object_id, uint32_t offset, uint32_t length, uint8_t *out_buffer,
+                             uint32_t *out_bytes_read) {
     uint8_t obj[NFS_O_ITEM];
     if (novafs_object_find(object_id, obj) != 0) return -1;
     if (*(const uint32_t *)(obj + NFS_O_TYPE) != NOVAFS_TYPE_FILE) return -1;
@@ -1675,6 +1676,28 @@ int novafs_read(uint32_t object_id, uint32_t offset, uint32_t length, uint8_t *o
     return 0;
 }
 
+/* Capability-Registry-Anbindung (2026-11-27, siehe capreg.h) - duenner
+   Wrapper statt Mark-Active/Idle an jedem der mehreren Rueckkehrpunkte
+   von novafs_read_impl() (gleiches Wrapper-Muster wie bereits beim
+   NovaFS-Selbsttest-PMM-Leck in dieser Sitzung verwendet: ein Wrapper
+   behebt es fuer alle Rueckkehrpfade auf einmal statt an jedem einzeln).
+   ID einmalig per Namen nachgeschlagen und zwischengespeichert; 0 =
+   noch nicht registriert -> non-fatal No-Op. */
+static uint32_t g_novafs_read_cap_id = 0;
+
+int novafs_read(uint32_t object_id, uint32_t offset, uint32_t length, uint8_t *out_buffer,
+                 uint32_t *out_bytes_read) {
+    if (g_novafs_read_cap_id == 0) {
+        capreg_find_by_name("NovaFS-Datei-Lesen", &g_novafs_read_cap_id);
+    }
+    if (g_novafs_read_cap_id != 0) capreg_mark_active(g_novafs_read_cap_id);
+
+    int result = novafs_read_impl(object_id, offset, length, out_buffer, out_bytes_read);
+
+    if (g_novafs_read_cap_id != 0) capreg_mark_idle(g_novafs_read_cap_id);
+    return result;
+}
+
 #define NFS_O_GENERATION 112u
 
 /* Schreibt item (NFS_O_ITEM Byte, z.B. eine lokale Kopie eines per
@@ -1717,7 +1740,7 @@ int novafs_object_store(uint32_t object_id, const uint8_t *item) {
    novafs_write_block_logged ausserhalb einer Transaktion). 0 = Erfolg,
    -1 wenn das Volume read-only ist, object_id keine Datei ist, oder ein
    Block nicht alloziert/geschrieben werden kann. */
-int novafs_write(uint32_t object_id, uint32_t offset, uint32_t length, const uint8_t *buffer) {
+static int novafs_write_impl(uint32_t object_id, uint32_t offset, uint32_t length, const uint8_t *buffer) {
     if (nfs_readonly) return -1;
     uint32_t end = offset + length;
     if (end < offset) return -1; /* Ueberlauf */
@@ -1764,6 +1787,26 @@ int novafs_write(uint32_t object_id, uint32_t offset, uint32_t length, const uin
         *(uint32_t *)(obj + NFS_O_SIZE) = end;
     }
     return novafs_object_store(object_id, obj);
+}
+
+/* Capability-Registry-Anbindung (2026-11-27, siehe capreg.h) - gleiches
+   duennes Wrapper-Muster wie bei novafs_read() oben: ein Wrapper
+   behebt Mark-Active/Idle fuer alle Rueckkehrpfade von
+   novafs_write_impl() auf einmal statt an jedem einzeln. ID einmalig
+   per Namen nachgeschlagen und zwischengespeichert; 0 = noch nicht
+   registriert -> non-fatal No-Op. */
+static uint32_t g_novafs_write_cap_id = 0;
+
+int novafs_write(uint32_t object_id, uint32_t offset, uint32_t length, const uint8_t *buffer) {
+    if (g_novafs_write_cap_id == 0) {
+        capreg_find_by_name("NovaFS-Datei-Schreiben", &g_novafs_write_cap_id);
+    }
+    if (g_novafs_write_cap_id != 0) capreg_mark_active(g_novafs_write_cap_id);
+
+    int result = novafs_write_impl(object_id, offset, length, buffer);
+
+    if (g_novafs_write_cap_id != 0) capreg_mark_idle(g_novafs_write_cap_id);
+    return result;
 }
 
 /* ===================================================================== */

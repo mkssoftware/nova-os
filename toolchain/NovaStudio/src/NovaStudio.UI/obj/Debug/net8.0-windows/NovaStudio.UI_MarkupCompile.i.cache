@@ -11,10 +11,10 @@ false
 TRACE;DEBUG;NET;NET8_0;NETCOREAPP
 C:\recoverboot\nova-os\toolchain\NovaStudio\src\NovaStudio.UI\App.xaml
 91051599691
-1-621629891
-131027619209
-213-1669892798
+541025093869
+142114273647
+220-449566917
 CommitDialog.xaml;LanguageReferenceDialog.xaml;MainWindow.xaml;TextInputDialog.xaml;Themes\Brushes.xaml;Themes\Colors.xaml;Themes\Dimensions.xaml;Themes\NovaDark.xaml;Themes\Typography.xaml;
 
-False
+True
 

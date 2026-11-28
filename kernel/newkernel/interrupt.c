@@ -9,6 +9,7 @@
 #include "ps2.h"
 #include "exception.h"
 #include "panic.h"
+#include "selfprot.h"
 
 typedef struct {
     uint16_t offset_low;
@@ -125,6 +126,35 @@ uint32_t interrupt_dispatch_c(uint32_t vector, uint32_t frame_ptr) {
         serial_puts(" ursprung=");
         serial_puts((exc_record.flags & EXC_FLAG_ORIGIN_USER) ? "RING3" : "RING0");
         serial_puts("\r\n");
+
+        /* selfprot.c-Verdrahtung (2026-11-26, siehe docs/kernel/
+           NOVAOS_VISION_GAP_ANALYSIS.md Abschnitt 10): bisher eine real
+           getestete, aber nie von echtem Code aufgerufene Engine (nur
+           selfprot_self_test()). Zeichnet jede von einem ECHTEN Ring-3-
+           Prozess ausgeloeste Exception als Threat-Event auf (process_id
+           ist jetzt real, siehe exception.c) - rein Buchfuehrung, KEINE
+           Handlung (keine Prozessbeendigung): ein sicherer Weg, EINEN
+           einzelnen fehlerhaften Prozess statt der gesamten Maschine
+           anzuhalten, existiert bewusst noch nicht (siehe Kommentar oben:
+           bräuchte echten, hier fehlenden Taskwechsel). quarantined wird
+           nur in der Diagnoseausgabe sichtbar gemacht, aendert das
+           Verhalten (weiterhin Vollhalt) NICHT - das waere ein groesserer,
+           eigener, hier bewusst nicht vorgenommener Schritt. */
+        if ((exc_record.flags & EXC_FLAG_ORIGIN_USER) && exc_record.process_id != 0) {
+            uint32_t threat_type;
+            switch (exc_record.category) {
+                case EXC_CAT_MEMORY:     threat_type = SELFPROT_INTRUSION; break;
+                case EXC_CAT_SECURITY:   threat_type = SELFPROT_TAMPERING; break;
+                case EXC_CAT_ARITHMETIC: threat_type = SELFPROT_OVERFLOW;  break;
+                case EXC_CAT_INSTRUCTION:threat_type = SELFPROT_INJECTION; break;
+                default:                 threat_type = SELFPROT_INTRUSION; break;
+            }
+            int rc = selfprot_threat(exc_record.process_id, threat_type, 3u);
+            serial_puts("NOVA: selfprot pid=");
+            serial_put_hex32(exc_record.process_id);
+            serial_puts(rc != 0 ? " quarantaenisiert\r\n" : " vermerkt\r\n");
+        }
+
         kernel_panic(exc_record.code, exc_record.category,
                      "NOVA: CPU-Exception ohne Prozessabbruch-Mechanismus - ganzes System angehalten");
     }

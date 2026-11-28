@@ -5,6 +5,7 @@
    Pools je Aufruf als Stackvariable, siehe svgicon_render). */
 #include "svgicon.h"
 #include "render2d.h"
+#include "capreg.h"
 
 typedef int32_t svg_fx_t;
 #define FX_SHIFT 16
@@ -906,11 +907,28 @@ int svgicon_validate(const char *source, uint32_t source_size) {
     return parse_svg_scene(source, source_size, &g_svgicon_scene) == 0;
 }
 
+/* Capability-Registry-Anbindung (2026-11-27, siehe capreg.h) - gleiches
+   Muster wie render2d_blit() in render2d.c: einmalig per Namen
+   nachgeschlagene, zwischengespeicherte ID; 0 = noch nicht registriert
+   (non-fatal No-Op, siehe capreg.c-Dateikopf). */
+static uint32_t g_svgicon_render_cap_id = 0;
+
 int svgicon_render(const char *source, uint32_t source_size, uint32_t target_size,
                     uint32_t theme_rgb_override, svgicon_bitmap_t *icon) {
     if (target_size < SVGICON_MIN_TARGET_SIZE || target_size > SVGICON_MAX_TARGET_SIZE) return -1;
-    if (parse_svg_scene(source, source_size, &g_svgicon_scene) != 0) return -1;
+
+    if (g_svgicon_render_cap_id == 0) {
+        capreg_find_by_name("SVG-Icon-Renderer", &g_svgicon_render_cap_id);
+    }
+    if (g_svgicon_render_cap_id != 0) capreg_mark_active(g_svgicon_render_cap_id);
+
+    if (parse_svg_scene(source, source_size, &g_svgicon_scene) != 0) {
+        if (g_svgicon_render_cap_id != 0) capreg_mark_idle(g_svgicon_render_cap_id);
+        return -1;
+    }
     rasterize_scene(&g_svgicon_scene, target_size, theme_rgb_override, icon);
+
+    if (g_svgicon_render_cap_id != 0) capreg_mark_idle(g_svgicon_render_cap_id);
     return 0;
 }
 

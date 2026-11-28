@@ -11,6 +11,7 @@ void nc_lexer_init(NcLexer *lx, const char *src, uint32_t len) {
     lx->line = 1;
     lx->error[0] = '\0';
     lx->has_error = 0;
+    lx->paren_depth = 0;
 }
 
 static int at_end(NcLexer *lx) { return lx->pos >= lx->len; }
@@ -31,7 +32,12 @@ static NcTokenKind keyword_kind(const char *text, uint32_t len) {
         {"Function", TOK_KW_FUNCTION}, {"As", TOK_KW_AS},
         {"Return", TOK_KW_RETURN}, {"Dim", TOK_KW_DIM},
         {"If", TOK_KW_IF}, {"Then", TOK_KW_THEN}, {"Else", TOK_KW_ELSE},
-        {"While", TOK_KW_WHILE}
+        {"While", TOK_KW_WHILE},
+        {"Namespace", TOK_KW_NAMESPACE}, {"Public", TOK_KW_PUBLIC},
+        {"Private", TOK_KW_PRIVATE}, {"Const", TOK_KW_CONST},
+        {"Structure", TOK_KW_STRUCTURE},
+        {"Throw", TOK_KW_THROW}, {"New", TOK_KW_NEW},
+        {"Try", TOK_KW_TRY}, {"Catch", TOK_KW_CATCH}
     };
     for (unsigned i = 0; i < sizeof(kws) / sizeof(kws[0]); ++i) {
         uint32_t wl = (uint32_t)strlen(kws[i].word);
@@ -48,6 +54,10 @@ NcToken nc_lexer_next(NcLexer *lx) {
         if (at_end(lx)) { tok.kind = TOK_EOF; tok.line = lx->line; return tok; }
         char c = peek(lx);
         if (c == ' ' || c == '\t' || c == '\r') { advance(lx); continue; }
+        /* v0.17: innerhalb offener Klammern (mehrzeilige Parameterlisten/
+           Aufrufe, siehe NOVALANG_SPEC_v0.17.md) ist ein Zeilenumbruch
+           reiner Leerraum - KEIN TOK_NEWLINE. */
+        if (c == '\n' && lx->paren_depth > 0) { advance(lx); continue; }
         if (c == '\'') { /* Kommentar bis Zeilenende */
             while (!at_end(lx) && peek(lx) != '\n') advance(lx);
             continue;
@@ -65,13 +75,15 @@ NcToken nc_lexer_next(NcLexer *lx) {
     }
 
     if (c == '.') { advance(lx); tok.kind = TOK_DOT; return tok; }
-    if (c == '(') { advance(lx); tok.kind = TOK_LPAREN; return tok; }
-    if (c == ')') { advance(lx); tok.kind = TOK_RPAREN; return tok; }
+    if (c == '(') { advance(lx); lx->paren_depth++; tok.kind = TOK_LPAREN; return tok; }
+    if (c == ')') { advance(lx); if (lx->paren_depth > 0) lx->paren_depth--; tok.kind = TOK_RPAREN; return tok; }
     if (c == ',') { advance(lx); tok.kind = TOK_COMMA; return tok; }
     if (c == '&') { advance(lx); tok.kind = TOK_AMP; return tok; }
     if (c == '=') { advance(lx); tok.kind = TOK_EQUALS; return tok; }
     if (c == '+') { advance(lx); tok.kind = TOK_PLUS; return tok; }
     if (c == '-') { advance(lx); tok.kind = TOK_MINUS; return tok; }
+    if (c == '*') { advance(lx); tok.kind = TOK_STAR; return tok; }
+    if (c == '/') { advance(lx); tok.kind = TOK_SLASH; return tok; }
     if (c == '<') {
         advance(lx);
         if (peek(lx) == '>') { advance(lx); tok.kind = TOK_NE; return tok; }
@@ -111,6 +123,21 @@ NcToken nc_lexer_next(NcLexer *lx) {
     if (isdigit((unsigned char)c)) {
         uint32_t start = lx->pos;
         while (!at_end(lx) && isdigit((unsigned char)peek(lx))) advance(lx);
+        /* v0.20 (siehe NOVALANG_SPEC_v0.20.md): ein Punkt gefolgt von
+           WEITEREN Ziffern macht aus dem bisherigen Ganzzahlliteral ein
+           Gleitkommaliteral ("3.14159") - ein Punkt OHNE folgende Ziffer
+           (z.B. bei einem qualifizierten Bezeichnerpfad direkt nach einer
+           Zahl, kommt in der Praxis nicht vor) bleibt unberuehrt TOK_DOT,
+           NICHT Teil dieser Zahl. */
+        if (peek(lx) == '.' && isdigit((unsigned char)peek2(lx))) {
+            advance(lx); /* '.' */
+            while (!at_end(lx) && isdigit((unsigned char)peek(lx))) advance(lx);
+            tok.kind = TOK_FLOAT;
+            tok.text = lx->src + start;
+            tok.len = lx->pos - start;
+            tok.float_val = strtod(tok.text, NULL);
+            return tok;
+        }
         tok.kind = TOK_INT;
         tok.text = lx->src + start;
         tok.len = lx->pos - start;

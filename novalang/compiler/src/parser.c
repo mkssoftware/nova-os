@@ -35,6 +35,9 @@ typedef struct NcParser {
        per "ret") interpretiert wird - siehe parse_return(). */
     const char *current_func_name;
     int       in_main;
+    /* v0.21 (siehe NOVALANG_SPEC_v0.21.md): verhindert verschachteltes
+       "Try" (bewusste Grenze der einfachen Version, siehe parse_try()). */
+    int       in_try;
     /* v0.9: Namen ALLER Functions im Modul, per Vorab-Scan (siehe
        prescan_function_names() in nc_parse_module()) VOR dem eigentlichen
        Parsen gesammelt - notwendig, damit Main() (textuell meist VOR
@@ -53,6 +56,31 @@ static NcSymbol *find_symbol(NcParser *p, const char *name, uint32_t len) {
         }
     }
     return NULL;
+}
+
+/* Double-Konstanten (v0.20, siehe NOVALANG_SPEC_v0.20.md) - eigene
+   Tabelle, da sie NIE in int_var_* landen (kein Laufzeit-Slot). */
+static int find_double_var(NcParser *p, const char *name, uint32_t len) {
+    for (uint32_t i = 0; i < p->mod->double_var_count; ++i) {
+        if (strlen(p->mod->double_var_names[i]) == len &&
+            strncmp(p->mod->double_var_names[i], name, len) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+/* Laufzeit-Double-Variablen (v0.22, siehe NOVALANG_SPEC_v0.22.md) -
+   eigene Tabelle, GETRENNT von find_double_var() oben (die compile-time-
+   Consts). */
+static int find_dbl_var(NcParser *p, const char *name, uint32_t len) {
+    for (uint32_t i = 0; i < p->mod->dbl_var_count; ++i) {
+        if (strlen(p->mod->dbl_var_names[i]) == len &&
+            strncmp(p->mod->dbl_var_names[i], name, len) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
 }
 
 static int find_int_var(NcParser *p, const char *name, uint32_t len) {
@@ -85,6 +113,54 @@ static int lookup_var(NcParser *p, const char *name, uint32_t len) {
         }
     }
     return find_int_var(p, name, len);
+}
+
+static void fail(NcParser *p, const char *msg);
+static void advance(NcParser *p);
+
+/* VarRef := Ident ("." Ident)* (v0.18, siehe NOVALANG_SPEC_v0.18.md).
+   p->cur MUSS beim Aufruf TOK_IDENT sein. EIN Ident ohne Punkt (der
+   weit ueberwiegende Normalfall) verhaelt sich EXAKT wie vorher -
+   lookup_var() (gemangelter Parametername zuerst, dann Klarname). EIN
+   punktgetrennter Pfad (z.B. "Nova.Types.Int32.MinValue") kann KEIN
+   Funktionsparameter sein (die sind immer einteilig) - wird daher NUR
+   gegen bereits bekannte ABSOLUTE int_var_names-Eintraege aufgeloest:
+   entweder eine ganz gewoehnliche Modul-Const/Dim, deren Name selbst
+   einen Punkt enthaelt (kommt in der Praxis nicht vor), oder - der
+   eigentliche Zweck - eine per "--ref" importierte Bibliothekskonstante
+   (siehe scan_const_library()). Verbraucht IMMER den kompletten
+   Bezeichnerpfad (advance() fuer jeden Ident/Punkt), auch wenn die
+   Aufloesung scheitert (-1) - der Aufrufer meldet dann "unbekannte
+   Integer-Variable". KEIN Backtracking noetig: nach einem VarRef folgt
+   in jeder bestehenden Grammatikstelle (IntExpr-Term, Cond-Operand,
+   SysArg) niemals ein '.', daher ist das gierige Verbrauchen sicher. */
+static int parse_var_ref(NcParser *p) {
+    const char *first_text = p->cur.text;
+    uint32_t first_len = p->cur.len;
+    char path[256];
+    uint32_t plen = first_len < sizeof(path) ? first_len : 0;
+    if (plen == 0) { fail(p, "Bezeichner zu lang"); advance(p); return -1; }
+    memcpy(path, first_text, plen);
+    advance(p);
+    if (p->failed) return -1;
+
+    int had_dot = 0;
+    while (!p->failed && p->cur.kind == TOK_DOT) {
+        had_dot = 1;
+        advance(p);
+        if (p->failed) return -1;
+        if (p->cur.kind != TOK_IDENT) { fail(p, "Bezeichner nach '.' erwartet"); return -1; }
+        if (plen + 1u + p->cur.len >= sizeof(path)) { fail(p, "Bezeichner-Pfad zu lang"); return -1; }
+        path[plen++] = '.';
+        memcpy(path + plen, p->cur.text, p->cur.len);
+        plen += p->cur.len;
+        advance(p);
+        if (p->failed) return -1;
+    }
+    if (p->failed) return -1;
+
+    if (!had_dot) return lookup_var(p, first_text, first_len);
+    return find_int_var(p, path, plen);
 }
 
 /* Mehrere Functions pro Module (v0.9, siehe NOVALANG_SPEC_v0.9.md).
@@ -164,6 +240,119 @@ static void skip_newlines(NcParser *p) {
     while (!p->failed && p->cur.kind == TOK_NEWLINE) advance(p);
 }
 
+static char *dup_ident(NcParser *p);
+
+/* v0.17 (siehe NOVALANG_SPEC_v0.17.md): "Public"/"Private" vor Module/
+   Function/Const werden geparst, aber NICHT erzwungen - es gibt noch
+   kein Zugriffskontrollsystem ueber Modul-/Namespace-Grenzen hinweg
+   (keine Mehrdatei-Kompilation). Ehrlich als geparst-aber-wirkungslos
+   dokumentiert statt vorzutaeuschen, Sichtbarkeit wuerde bereits
+   irgendetwas beeinflussen. */
+static void skip_optional_visibility(NcParser *p) {
+    if (p->cur.kind == TOK_KW_PUBLIC || p->cur.kind == TOK_KW_PRIVATE) advance(p);
+}
+
+/* ConstIntExpr (v0.17): rein compile-time ausgewertete Ganzzahl-
+   Literalkette mit optionalem unaerem Minus vor dem ersten Term
+   ("Const MinValue As Integer = -2147483647 - 1") - ANDERS als
+   parse_int_expr() KEINE Variablen/Peek/AddressOf erlaubt, da eine
+   Const per Definition zur Compile-Zeit vollstaendig bekannt sein muss. */
+static int parse_const_int_literal_expr(NcParser *p, int64_t *out) {
+    int neg = 0;
+    if (p->cur.kind == TOK_MINUS) { neg = 1; advance(p); }
+    if (p->failed) return -1;
+    if (p->cur.kind != TOK_INT) { fail(p, "Ganzzahlliteral erwartet (Const-Ausdruck)"); return -1; }
+    int64_t val = p->cur.int_val;
+    if (neg) val = -val;
+    advance(p);
+    for (;;) {
+        if (p->failed) return -1;
+        if (p->cur.kind != TOK_PLUS && p->cur.kind != TOK_MINUS) break;
+        int sub = (p->cur.kind == TOK_MINUS);
+        advance(p);
+        if (p->failed) return -1;
+        if (p->cur.kind != TOK_INT) { fail(p, "Ganzzahlliteral erwartet (Const-Ausdruck)"); return -1; }
+        int64_t term = p->cur.int_val;
+        advance(p);
+        val = sub ? (val - term) : (val + term);
+    }
+    *out = val;
+    return 0;
+}
+
+/* ConstDoubleLiteral (v0.20, siehe NOVALANG_SPEC_v0.20.md): optionales
+   fuehrendes Minus, dann GENAU EIN Gleitkomma- ODER Ganzzahlliteral -
+   bewusst KEINE +/--Kette (anders als ConstIntExpr) - main.nova braucht
+   nur ein einzelnes Literal (PI), eine Verkettung bleibt einer spaeteren
+   Version vorbehalten statt sie ungenutzt zu erfinden. */
+static int parse_const_double_literal(NcParser *p, double *out) {
+    int neg = 0;
+    if (p->cur.kind == TOK_MINUS) { neg = 1; advance(p); }
+    if (p->failed) return -1;
+    double val;
+    if (p->cur.kind == TOK_FLOAT) val = p->cur.float_val;
+    else if (p->cur.kind == TOK_INT) val = (double)p->cur.int_val;
+    else { fail(p, "Gleitkommaliteral erwartet (Const-Double-Ausdruck)"); return -1; }
+    advance(p);
+    *out = neg ? -val : val;
+    return 0;
+}
+
+/* ConstStmt (v0.17/v0.20, siehe NOVALANG_SPEC_v0.17.md/v0.20.md): "Const"
+   Ident "As" ("Integer" "=" ConstIntExpr | "Double" "=" ConstDoubleLiteral)
+   NEWLINE. Integer-Const: wie Dim-Integer ein fester 4-Byte-Slot in
+   mod->int_var_* (Codegen behandelt beide identisch), mit
+   int_var_is_const[idx]=1 markiert (siehe parse_assign() fuer die
+   Durchsetzung). Double-Const: KEIN Laufzeit-Slot (siehe ast.h
+   double_var_*-Kommentar) - rein eine Compile-Zeit-Konstante fuer
+   parse_string_expr(). Erzeugt in BEIDEN Faellen keinen Statement-
+   Knoten, wie Dim. */
+static void parse_const_decl(NcParser *p) {
+    advance(p); /* "Const" */
+    if (p->cur.kind != TOK_IDENT) { fail(p, "Konstantenname erwartet"); return; }
+    if (find_symbol(p, p->cur.text, p->cur.len) || find_int_var(p, p->cur.text, p->cur.len) >= 0 ||
+        find_buffer(p, p->cur.text, p->cur.len) >= 0 || find_double_var(p, p->cur.text, p->cur.len) >= 0 ||
+        find_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
+        fail(p, "Variable bereits definiert (keine Neudeklaration per Dim/Const)");
+        return;
+    }
+    char *name = dup_ident(p);
+    advance(p);
+    expect_kind(p, TOK_KW_AS, "'As'");
+    if (p->failed) { free(name); return; }
+
+    if (is_ident(p, "Double")) {
+        advance(p);
+        expect_kind(p, TOK_EQUALS, "'='");
+        if (p->failed) { free(name); return; }
+        double val;
+        if (parse_const_double_literal(p, &val) != 0) { free(name); return; }
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) { free(name); return; }
+        if (p->mod->double_var_count >= 16u) { fail(p, "zu viele Double-Konstanten (Limit 16)"); free(name); return; }
+        uint32_t didx = p->mod->double_var_count;
+        p->mod->double_var_names[didx] = name;
+        p->mod->double_var_initial[didx] = val;
+        p->mod->double_var_count++;
+        return;
+    }
+
+    if (!is_ident(p, "Integer")) { fail(p, "'Integer' oder 'Double' erwartet (einzig unterstuetzte Const-Typen)"); free(name); return; }
+    advance(p);
+    expect_kind(p, TOK_EQUALS, "'='");
+    if (p->failed) { free(name); return; }
+    int64_t val;
+    if (parse_const_int_literal_expr(p, &val) != 0) { free(name); return; }
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) { free(name); return; }
+    if (p->mod->int_var_count >= 64u) { fail(p, "zu viele Integer-Variablen (v0.3-Limit 64)"); free(name); return; }
+    uint32_t idx = p->mod->int_var_count;
+    p->mod->int_var_names[idx] = name;
+    p->mod->int_var_initial[idx] = val;
+    p->mod->int_var_is_const[idx] = 1;
+    p->mod->int_var_count++;
+}
+
 static char *dup_ident(NcParser *p) {
     char *s = (char *)malloc(p->cur.len + 1);
     memcpy(s, p->cur.text, p->cur.len);
@@ -188,12 +377,30 @@ static char *parse_string_expr(NcParser *p, uint32_t *out_len) {
             advance(p);
         } else if (p->cur.kind == TOK_IDENT) {
             NcSymbol *sym = find_symbol(p, p->cur.text, p->cur.len);
-            if (!sym) { fail(p, "unbekannte String-Variable (nicht per 'Dim' definiert)"); free(result); return NULL; }
-            term_len = sym->len;
-            term = (char *)malloc(term_len + 1);
-            memcpy(term, sym->value, term_len);
-            term[term_len] = '\0';
-            advance(p);
+            if (sym) {
+                term_len = sym->len;
+                term = (char *)malloc(term_len + 1);
+                memcpy(term, sym->value, term_len);
+                term[term_len] = '\0';
+                advance(p);
+            } else {
+                /* v0.20 (siehe NOVALANG_SPEC_v0.20.md): KEINE String-
+                   Variable - evtl. eine Double-Const. Deren Wert ist
+                   zur Compile-Zeit vollstaendig bekannt, daher wird sie
+                   hier EINMALIG in ihre Dezimaldarstellung formatiert
+                   und wie ein gewoehnliches String-Literal behandelt -
+                   KEINE Laufzeit-Gleitkommaoperation, rein eine
+                   Compile-Zeit-Textsubstitution. */
+                int didx = find_double_var(p, p->cur.text, p->cur.len);
+                if (didx < 0) { fail(p, "unbekannte String-Variable oder Double-Konstante (nicht per 'Dim'/'Const' definiert)"); free(result); return NULL; }
+                char fbuf[64];
+                int n = snprintf(fbuf, sizeof(fbuf), "%.15g", p->mod->double_var_initial[didx]);
+                if (n <= 0 || (size_t)n >= sizeof(fbuf)) { fail(p, "Double-Konstante zu lang formatiert"); free(result); return NULL; }
+                term_len = (uint32_t)n;
+                term = (char *)malloc(term_len + 1);
+                memcpy(term, fbuf, term_len + 1);
+                advance(p);
+            }
         } else {
             fail(p, "Zeichenkettenliteral oder Variable erwartet");
             free(result);
@@ -304,6 +511,22 @@ static int try_parse_special_term(NcParser *p, int *out_is_peek, uint32_t *out_p
 static NcIntTerm *parse_int_expr(NcParser *p) {
     NcIntTerm *head = NULL, *tail = NULL;
     char op = '+';
+    /* v0.19 (siehe NOVALANG_SPEC_v0.19.md): unaeres Minus vor dem
+       ALLERERSTEN Term ("Return -value") - NICHT direkt kodiert, sondern
+       als synthetischer fuehrender Literal-Term 0 realisiert, gefolgt
+       vom eigentlichen Term mit op='-' ("0 - value") - nutzt die
+       bestehende +/--Ketten-Codegenerierung (emit_int_expr()) komplett
+       unveraendert wieder. */
+    if (p->cur.kind == TOK_MINUS) {
+        advance(p);
+        if (p->failed) return NULL;
+        NcIntTerm *zero = (NcIntTerm *)calloc(1, sizeof(NcIntTerm));
+        zero->op = '+';
+        zero->is_var = 0;
+        zero->literal = 0;
+        head = tail = zero;
+        op = '-';
+    }
     for (;;) {
         NcIntTerm *term = (NcIntTerm *)calloc(1, sizeof(NcIntTerm));
         term->op = op;
@@ -337,11 +560,10 @@ static NcIntTerm *parse_int_expr(NcParser *p) {
             term->literal = p->cur.int_val;
             advance(p);
         } else if (p->cur.kind == TOK_IDENT) {
-            int idx = lookup_var(p, p->cur.text, p->cur.len);
-            if (idx < 0) { fail(p, "unbekannte Integer-Variable"); free(term); return NULL; }
+            int idx = parse_var_ref(p);
+            if (idx < 0) { if (!p->failed) fail(p, "unbekannte Integer-Variable"); free(term); return NULL; }
             term->is_var = 1;
             term->var_index = (uint32_t)idx;
-            advance(p);
         } else {
             fail(p, "Ganzzahlliteral, Variable, AddressOf(...) oder PeekInt(...) erwartet");
             free(term);
@@ -352,6 +574,61 @@ static NcIntTerm *parse_int_expr(NcParser *p) {
         if (p->failed) return NULL;
         if (p->cur.kind == TOK_PLUS) { op = '+'; advance(p); continue; }
         if (p->cur.kind == TOK_MINUS) { op = '-'; advance(p); continue; }
+        break;
+    }
+    return head;
+}
+
+/* DblExpr := DblTerm (("+" | "-" | "*" | "/") DblTerm)* (v0.22, siehe
+   NOVALANG_SPEC_v0.22.md) - echte Laufzeit-Gleitkomma-Arithmetik per
+   SSE2 (siehe codegen_x86.c emit_dbl_expr()). Links-nach-rechts
+   ausgewertet, OHNE Operator-Praezedenz (bewusst analog zu
+   parse_int_expr() - eine spaetere Version koennte Praezedenz/Klammern
+   nachruesten). DblTerm := FloatLiteral | IntLiteral (nach double
+   promoviert) | Ident (muss eine bereits per "Dim ... As Double"
+   deklarierte Laufzeit-Variable sein, siehe find_dbl_var()). */
+static NcDblTerm *parse_dbl_expr(NcParser *p) {
+    NcDblTerm *head = NULL, *tail = NULL;
+    char op = '+';
+    if (p->cur.kind == TOK_MINUS) {
+        advance(p);
+        if (p->failed) return NULL;
+        NcDblTerm *zero = (NcDblTerm *)calloc(1, sizeof(NcDblTerm));
+        zero->op = '+';
+        zero->is_var = 0;
+        zero->literal = 0.0;
+        head = tail = zero;
+        op = '-';
+    }
+    for (;;) {
+        NcDblTerm *term = (NcDblTerm *)calloc(1, sizeof(NcDblTerm));
+        term->op = op;
+        if (p->cur.kind == TOK_FLOAT) {
+            term->is_var = 0;
+            term->literal = p->cur.float_val;
+            advance(p);
+        } else if (p->cur.kind == TOK_INT) {
+            term->is_var = 0;
+            term->literal = (double)p->cur.int_val;
+            advance(p);
+        } else if (p->cur.kind == TOK_IDENT) {
+            int idx = find_dbl_var(p, p->cur.text, p->cur.len);
+            if (idx < 0) { fail(p, "unbekannte Double-Variable (nicht per 'Dim ... As Double' definiert)"); free(term); return NULL; }
+            term->is_var = 1;
+            term->var_index = (uint32_t)idx;
+            advance(p);
+        } else {
+            fail(p, "Gleitkommaliteral, Ganzzahlliteral oder Double-Variable erwartet");
+            free(term);
+            return NULL;
+        }
+        if (tail) tail->next = term; else head = term;
+        tail = term;
+        if (p->failed) return NULL;
+        if (p->cur.kind == TOK_PLUS) { op = '+'; advance(p); continue; }
+        if (p->cur.kind == TOK_MINUS) { op = '-'; advance(p); continue; }
+        if (p->cur.kind == TOK_STAR) { op = '*'; advance(p); continue; }
+        if (p->cur.kind == TOK_SLASH) { op = '/'; advance(p); continue; }
         break;
     }
     return head;
@@ -373,7 +650,7 @@ static NcCmpOp token_to_cmp(NcTokenKind k) {
     }
 }
 
-static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop);
+static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop, int allow_catch_stop);
 static int parse_sys_arg(NcParser *p, NcSysArg *out);
 
 /* ConsoleStmt := "Console" "." ("WriteLine" "(" StringExpr ")" |
@@ -464,6 +741,86 @@ static NcStmt *parse_return(NcParser *p) {
     return st;
 }
 
+/* ThrowStmt (v0.19, siehe NOVALANG_SPEC_v0.19.md): "Throw" "New" Ident
+   "(" StringExpr ")" NEWLINE. Der Exception-Typname (Ident nach "New")
+   wird NUR geparst und verworfen - es gibt kein Exception-Typsystem.
+   NovaOS kennt kein Stack-Unwinding/Catch: Throw gibt die Nachricht aus
+   und haelt den Prozess danach PERMANENT an (siehe codegen_x86.c). */
+static NcStmt *parse_throw(NcParser *p) {
+    advance(p); /* "Throw" */
+    expect_kind(p, TOK_KW_NEW, "'New'");
+    if (p->failed) return NULL;
+    if (p->cur.kind != TOK_IDENT) { fail(p, "Exception-Typname erwartet (Throw New ...)"); return NULL; }
+    advance(p); /* Exception-Typname - bewusst verworfen, siehe Kommentar oben */
+    expect_kind(p, TOK_LPAREN, "'('");
+    if (p->failed) return NULL;
+    uint32_t slen = 0;
+    char *str = parse_string_expr(p, &slen);
+    if (p->failed || !str) return NULL;
+    expect_kind(p, TOK_RPAREN, "')'");
+    if (p->failed) { free(str); return NULL; }
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) { free(str); return NULL; }
+
+    NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+    st->kind = STMT_THROW;
+    st->string_arg = str;
+    st->string_len = slen;
+    return st;
+}
+
+/* TryStmt (v0.21, siehe NOVALANG_SPEC_v0.21.md): "Try" NEWLINE
+   Statement* "Catch" (Ident "As" Ident)? NEWLINE Statement* "End" "Try"
+   NEWLINE. EINFACHE, NICHT verschachtelbare Version (siehe p->in_try):
+   faengt JEDEN "Throw" innerhalb des Try-Koerpers ab (kein Exception-
+   Typsystem, daher kein typselektives Catch, siehe codegen_x86.c
+   NcCodegenCtx::catch_active) und fuehrt dann den Catch-Koerper aus,
+   statt den Prozess anzuhalten. Der optionale "Catch <Name> As <Typ>"
+   wird geparst, aber NICHT gespeichert/nutzbar gemacht (kein Exception-
+   Objektmodell) - wie der Exception-Typname bei "Throw New ...". KEIN
+   Stack-Unwinding ueber Funktionsgrenzen: ein Throw in einer
+   AUFGERUFENEN Function wird von einem Try in der aufrufenden Function
+   NICHT abgefangen. */
+static NcStmt *parse_try(NcParser *p) {
+    if (p->in_try) { fail(p, "verschachteltes Try nicht unterstuetzt (v0.21-Grenze)"); return NULL; }
+    advance(p); /* "Try" */
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+    skip_newlines(p);
+
+    p->in_try = 1;
+    NcStmt *try_body = parse_stmt_list(p, 0, 1 /* bei 'Catch' anhalten */);
+    p->in_try = 0;
+    if (p->failed) return NULL;
+
+    expect_kind(p, TOK_KW_CATCH, "'Catch'");
+    if (p->failed) return NULL;
+    if (p->cur.kind == TOK_IDENT) {
+        advance(p); /* Exception-Variablenname - verworfen, siehe Kommentar oben */
+        expect_kind(p, TOK_KW_AS, "'As'");
+        if (p->failed) return NULL;
+        if (p->cur.kind != TOK_IDENT) { fail(p, "Exception-Typname erwartet (Catch ... As ...)"); return NULL; }
+        advance(p); /* Exception-Typname - verworfen */
+    }
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+    skip_newlines(p);
+
+    NcStmt *catch_body = parse_stmt_list(p, 0, 0);
+    if (p->failed) return NULL;
+
+    expect_kind(p, TOK_KW_END, "'End'");
+    expect_kind(p, TOK_KW_TRY, "'Try'");
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+
+    NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+    st->kind = STMT_TRY;
+    st->if_then_body = try_body;
+    st->if_else_body = catch_body;
+    return st;
+}
+
 /* Ein Operand von SysCall(...)/PokeInt(...) - Literal/Variable/
    "AddressOf(...)"/"PeekInt(...)", bewusst KEIN verschachtelter
    Ausdruck (siehe NOVALANG_SPEC_v0.4.md Abschnitt 3). */
@@ -488,11 +845,10 @@ static int parse_sys_arg(NcParser *p, NcSysArg *out) {
         return 0;
     }
     if (p->cur.kind == TOK_IDENT) {
-        int idx = lookup_var(p, p->cur.text, p->cur.len);
-        if (idx < 0) { fail(p, "unbekannte Integer-Variable in SysCall-Argument"); return -1; }
+        int idx = parse_var_ref(p);
+        if (idx < 0) { if (!p->failed) fail(p, "unbekannte Integer-Variable in SysCall-Argument"); return -1; }
         out->is_var = 1;
         out->var_index = (uint32_t)idx;
-        advance(p);
         return 0;
     }
     fail(p, "Ganzzahlliteral, Variable, AddressOf(...) oder PeekInt(...) erwartet (SysCall-Argument)");
@@ -671,6 +1027,10 @@ static NcStmt *parse_call(NcParser *p, int target_idx) {
    ein per Namensmangling aufgeloester Parameter, siehe lookup_var()). */
 static NcStmt *parse_assign(NcParser *p) {
     int idx = lookup_var(p, p->cur.text, p->cur.len);
+    if (idx >= 0 && p->mod->int_var_is_const[idx]) {
+        fail(p, "Zuweisung an eine Const-Variable nicht erlaubt");
+        return NULL;
+    }
     advance(p); /* Ident */
     expect_kind(p, TOK_EQUALS, "'='");
     if (p->failed) return NULL;
@@ -678,6 +1038,27 @@ static NcStmt *parse_assign(NcParser *p) {
     if (is_ident(p, "SysCall")) return parse_assign_syscall(p, idx);
     if (p->cur.kind == TOK_IDENT && find_function_any(p, p->cur.text, p->cur.len) >= 0) {
         return parse_call(p, idx);
+    }
+    if (is_ident(p, "ToInt")) {
+        /* "x = ToInt(DblExpr)" (v0.22, siehe NOVALANG_SPEC_v0.22.md) -
+           echte Gleitkomma-nach-Ganzzahl-Konvertierung (cvttsd2si,
+           Abschneiden Richtung Null, siehe codegen_x86.c) in eine
+           bereits per "Dim x As Integer" deklarierte Ganzzahlvariable. */
+        advance(p);
+        expect_kind(p, TOK_LPAREN, "'('");
+        if (p->failed) return NULL;
+        NcDblTerm *dexpr = parse_dbl_expr(p);
+        if (p->failed || !dexpr) return NULL;
+        expect_kind(p, TOK_RPAREN, "')'");
+        if (p->failed) return NULL;
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) return NULL;
+
+        NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+        st->kind = STMT_ASSIGN_INT_FROM_DBL;
+        st->assign_var_index = (uint32_t)idx;
+        st->assign_dbl_expr = dexpr;
+        return st;
     }
 
     NcIntTerm *expr = parse_int_expr(p);
@@ -692,6 +1073,29 @@ static NcStmt *parse_assign(NcParser *p) {
     return st;
 }
 
+/* DblAssignStmt := Ident "=" DblExpr NEWLINE (v0.22, siehe
+   NOVALANG_SPEC_v0.22.md) - Ident muss bereits per "Dim ... As Double"
+   deklariert sein (siehe Aufrufer in parse_stmt_list(), der find_dbl_var()
+   VOR dem Aufruf prueft). Keine Const-Variante fuer Laufzeit-Doubles in
+   dieser Version (siehe ast.h dbl_var_*-Kommentar), daher anders als
+   parse_assign() keine Const-Schreibschutzpruefung noetig. */
+static NcStmt *parse_assign_dbl(NcParser *p) {
+    int idx = find_dbl_var(p, p->cur.text, p->cur.len);
+    advance(p); /* Ident */
+    expect_kind(p, TOK_EQUALS, "'='");
+    if (p->failed) return NULL;
+    NcDblTerm *expr = parse_dbl_expr(p);
+    if (p->failed || !expr) return NULL;
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+
+    NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+    st->kind = STMT_ASSIGN_DBL;
+    st->assign_dbl_var_index = (uint32_t)idx;
+    st->assign_dbl_expr = expr;
+    return st;
+}
+
 /* Cond := Ident CmpOp (IntLiteral | Ident) - gemeinsame Bedingungs-
    Grammatik von If UND While (siehe NOVALANG_SPEC_v0.3.md/v0.6.md). Die
    linke Seite MUSS eine bereits deklarierte Integer-Variable sein (kein
@@ -699,10 +1103,9 @@ static NcStmt *parse_assign(NcParser *p) {
 static int parse_cond(NcParser *p, uint32_t *lhs_idx, NcCmpOp *cmp,
                        int *rhs_is_var, int64_t *rhs_lit, uint32_t *rhs_idx) {
     if (p->cur.kind != TOK_IDENT) { fail(p, "Integer-Variable erwartet (Bedingung)"); return -1; }
-    int lidx = lookup_var(p, p->cur.text, p->cur.len);
-    if (lidx < 0) { fail(p, "unbekannte Integer-Variable in Bedingung"); return -1; }
+    int lidx = parse_var_ref(p);
+    if (lidx < 0) { if (!p->failed) fail(p, "unbekannte Integer-Variable in Bedingung"); return -1; }
     *lhs_idx = (uint32_t)lidx;
-    advance(p);
     if (!is_cmp_token(p->cur.kind)) { fail(p, "Vergleichsoperator erwartet (=, <>, <, >, <=, >=)"); return -1; }
     *cmp = token_to_cmp(p->cur.kind);
     advance(p);
@@ -714,11 +1117,10 @@ static int parse_cond(NcParser *p, uint32_t *lhs_idx, NcCmpOp *cmp,
         *rhs_lit = p->cur.int_val;
         advance(p);
     } else if (p->cur.kind == TOK_IDENT) {
-        int idx = lookup_var(p, p->cur.text, p->cur.len);
-        if (idx < 0) { fail(p, "unbekannte Integer-Variable in Bedingung"); return -1; }
+        int idx = parse_var_ref(p);
+        if (idx < 0) { if (!p->failed) fail(p, "unbekannte Integer-Variable in Bedingung"); return -1; }
         *rhs_is_var = 1;
         *rhs_idx = (uint32_t)idx;
-        advance(p);
     } else {
         fail(p, "Ganzzahlliteral oder Variable erwartet");
         return -1;
@@ -740,7 +1142,7 @@ static NcStmt *parse_if(NcParser *p) {
     if (p->failed) return NULL;
     skip_newlines(p);
 
-    NcStmt *then_body = parse_stmt_list(p, 1 /* Else darf hier abbrechen */);
+    NcStmt *then_body = parse_stmt_list(p, 1 /* Else darf hier abbrechen */, 0);
     if (p->failed) return NULL;
 
     NcStmt *else_body = NULL;
@@ -749,7 +1151,7 @@ static NcStmt *parse_if(NcParser *p) {
         expect_kind(p, TOK_NEWLINE, "Zeilenende");
         if (p->failed) return NULL;
         skip_newlines(p);
-        else_body = parse_stmt_list(p, 0);
+        else_body = parse_stmt_list(p, 0, 0);
         if (p->failed) return NULL;
     }
 
@@ -781,7 +1183,7 @@ static NcStmt *parse_while(NcParser *p) {
     if (p->failed) return NULL;
     skip_newlines(p);
 
-    NcStmt *body = parse_stmt_list(p, 0);
+    NcStmt *body = parse_stmt_list(p, 0, 0);
     if (p->failed) return NULL;
 
     expect_kind(p, TOK_KW_END, "'End'");
@@ -800,17 +1202,22 @@ static NcStmt *parse_while(NcParser *p) {
     return st;
 }
 
-/* DimStmt := "Dim" Ident "As" ("String" "=" StringExpr | "Integer" "=" IntLiteral) NEWLINE
-   Erzeugt KEINEN Statement-Knoten: String-Dim ist rein compile-time
-   (siehe NcSymbol-Kommentar oben), Integer-Dim traegt sich direkt in
-   mod->int_var_* ein (Codegen baut daraus die DATA-Section). NULL-
-   Rueckgabewert gibt es hier nicht - der Aufrufer muss p->failed statt
-   eines Rueckgabewerts pruefen. */
-static void parse_dim(NcParser *p) {
+/* DimStmt := "Dim" Ident "As" ("String" "=" StringExpr | "Integer" "=" IntLiteral
+                                 | "Double" "=" DblExpr | "Buffer" "(" IntLiteral ")") NEWLINE
+   Erzeugt fuer String/Integer/Buffer KEINEN Statement-Knoten (rein
+   compile-time bzw. reine DATA-Section-Eintraege, *out_init_stmt bleibt
+   NULL) - NUR "Dim ... As Double = DblExpr" (v0.22) liefert ueber
+   *out_init_stmt einen echten STMT_ASSIGN_DBL-Initialisierungsknoten
+   zurueck (siehe dortigen Kommentar), da ihr Initialwert ein beliebiger
+   Laufzeit-Ausdruck sein darf. *out_init_stmt MUSS vom Aufrufer VORHER
+   auf NULL gesetzt sein. p->failed statt eines Rueckgabewerts anzeigt
+   einen Fehler. */
+static void parse_dim(NcParser *p, NcStmt **out_init_stmt) {
     advance(p); /* "Dim" */
     if (p->cur.kind != TOK_IDENT) { fail(p, "Variablenname erwartet"); return; }
     if (find_symbol(p, p->cur.text, p->cur.len) || find_int_var(p, p->cur.text, p->cur.len) >= 0 ||
-        find_buffer(p, p->cur.text, p->cur.len) >= 0) {
+        find_buffer(p, p->cur.text, p->cur.len) >= 0 || find_double_var(p, p->cur.text, p->cur.len) >= 0 ||
+        find_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
         fail(p, "Variable bereits definiert (keine Neudeklaration/-zuweisung per Dim)");
         return;
     }
@@ -846,6 +1253,35 @@ static void parse_dim(NcParser *p) {
         p->mod->int_var_names[p->mod->int_var_count] = name;
         p->mod->int_var_initial[p->mod->int_var_count] = initial;
         p->mod->int_var_count++;
+    } else if (is_ident(p, "Double")) {
+        /* "Dim x As Double = DblExpr" (v0.22, siehe NOVALANG_SPEC_v0.22.md)
+           - ECHTE Laufzeit-Gleitkommavariable (SSE2-Codegen), anders als
+           "Const x As Double = Literal" (rein compile-time, siehe
+           parse_const_decl() oben). Der Initialwert darf ein beliebiger
+           DblExpr sein (nicht nur ein Literal wie bei Dim-Integer) - die
+           Deklaration erzeugt deshalb, ANDERS als Dim-Integer/-String/
+           -Buffer, einen echten STMT_ASSIGN_DBL-Knoten (ueber
+           *out_init_stmt), der die Initialisierung als Laufzeit-Code
+           ausfuehrt. Der DATA-Section-Slot selbst startet immer mit
+           0.0 (siehe nc_codegen_x86()) - der Init-Code ueberschreibt ihn
+           beim allerersten Ausfuehren. */
+        advance(p);
+        expect_kind(p, TOK_EQUALS, "'='");
+        if (p->failed) { free(name); return; }
+        NcDblTerm *expr = parse_dbl_expr(p);
+        if (p->failed || !expr) { free(name); return; }
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) { free(name); return; }
+        if (p->mod->dbl_var_count >= 32u) { fail(p, "zu viele Double-Variablen (v0.22-Limit 32)"); free(name); return; }
+        uint32_t didx = p->mod->dbl_var_count;
+        p->mod->dbl_var_names[didx] = name;
+        p->mod->dbl_var_initial[didx] = 0.0;
+        p->mod->dbl_var_count++;
+        NcStmt *init_st = (NcStmt *)calloc(1, sizeof(NcStmt));
+        init_st->kind = STMT_ASSIGN_DBL;
+        init_st->assign_dbl_var_index = didx;
+        init_st->assign_dbl_expr = expr;
+        *out_init_stmt = init_st;
     } else if (is_ident(p, "Buffer")) {
         /* "Dim buf As Buffer(N)" - N zero-initialisierte Byte in der
            Puffer-Unterregion (siehe NOVALANG_SPEC_v0.5.md), fuer
@@ -874,16 +1310,38 @@ static void parse_dim(NcParser *p) {
     }
 }
 
-/* Parst eine Statement-Folge bis TOK_KW_END (immer) oder zusaetzlich bis
-   TOK_KW_ELSE, wenn allow_else_stop gesetzt ist (fuer den Then-Zweig
-   eines If). Wird fuer Function-Body UND If-Then/Else-Koerper
-   gleichermassen verwendet - rekursiv fuer verschachtelte If. */
-static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop) {
+/* Parst eine Statement-Folge bis TOK_KW_END (immer), zusaetzlich bis
+   TOK_KW_ELSE wenn allow_else_stop gesetzt ist (Then-Zweig eines If),
+   und zusaetzlich bis TOK_KW_CATCH wenn allow_catch_stop gesetzt ist
+   (Try-Koerper, v0.21, siehe NOVALANG_SPEC_v0.21.md). Wird fuer
+   Function-Body, If-Then/Else- UND Try/Catch-Koerper gleichermassen
+   verwendet - rekursiv fuer Verschachtelung. */
+static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop, int allow_catch_stop) {
     NcStmt *head = NULL, *tail = NULL;
     while (!p->failed && p->cur.kind != TOK_KW_END &&
-           !(allow_else_stop && p->cur.kind == TOK_KW_ELSE)) {
+           !(allow_else_stop && p->cur.kind == TOK_KW_ELSE) &&
+           !(allow_catch_stop && p->cur.kind == TOK_KW_CATCH)) {
         if (p->cur.kind == TOK_KW_DIM) {
-            parse_dim(p);
+            NcStmt *init_st = NULL;
+            parse_dim(p, &init_st);
+            if (p->failed) return head;
+            if (init_st) {
+                if (tail) tail->next = init_st; else head = init_st;
+                tail = init_st;
+            }
+            skip_newlines(p);
+            continue;
+        }
+        if (p->cur.kind == TOK_IDENT && find_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
+            NcStmt *st = parse_assign_dbl(p);
+            if (p->failed) return head;
+            if (tail) tail->next = st; else head = st;
+            tail = st;
+            skip_newlines(p);
+            continue;
+        }
+        if (p->cur.kind == TOK_KW_CONST) {
+            parse_const_decl(p);
             if (p->failed) return head;
             skip_newlines(p);
             continue;
@@ -899,6 +1357,10 @@ static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop) {
             st = parse_writeline(p);
         } else if (p->cur.kind == TOK_KW_RETURN) {
             st = parse_return(p);
+        } else if (p->cur.kind == TOK_KW_THROW) {
+            st = parse_throw(p);
+        } else if (p->cur.kind == TOK_KW_TRY) {
+            st = parse_try(p);
         } else if (p->cur.kind == TOK_KW_IF) {
             st = parse_if(p);
         } else if (p->cur.kind == TOK_KW_WHILE) {
@@ -910,7 +1372,7 @@ static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop) {
         } else if (p->cur.kind == TOK_IDENT && lookup_var(p, p->cur.text, p->cur.len) >= 0) {
             st = parse_assign(p);
         } else {
-            fail(p, "Anweisung erwartet (Dim/Console.WriteLine/Return/If/While/Zuweisung/PokeInt/PokeByte/PokeString)");
+            fail(p, "Anweisung erwartet (Dim/Const/Console.WriteLine/Return/Throw/Try/If/While/Zuweisung/PokeInt/PokeByte/PokeString)");
             return head;
         }
         if (p->failed) return head;
@@ -983,7 +1445,7 @@ static NcFunction *parse_function(NcParser *p, int is_first_in_module) {
     skip_newlines(p);
 
     p->in_main = is_main;
-    fn->body = parse_stmt_list(p, 0);
+    fn->body = parse_stmt_list(p, 0, 0);
     p->current_func_name = NULL;
     if (p->failed) return fn;
 
@@ -994,15 +1456,180 @@ static NcFunction *parse_function(NcParser *p, int is_first_in_module) {
     return fn;
 }
 
-NcModule *nc_parse_module(NcLexer *lx, char *out_error, uint32_t out_error_cap) {
+/* NamespaceName (v0.17, siehe NOVALANG_SPEC_v0.17.md): Ident ("." Ident)*
+   - z.B. "Nova" oder "Nova.Types". Rein als zusammengesetzter String
+   gesammelt (mod->namespace_name), keine echte Mehrteil-Aufloesung in
+   dieser Version. */
+static char *parse_namespace_name(NcParser *p) {
+    char buf[256];
+    uint32_t blen = 0;
+    for (;;) {
+        if (p->cur.kind != TOK_IDENT) { fail(p, "Namespace-Name erwartet"); return NULL; }
+        if (blen + p->cur.len + 2 > sizeof(buf)) { fail(p, "Namespace-Name zu lang"); return NULL; }
+        memcpy(buf + blen, p->cur.text, p->cur.len);
+        blen += p->cur.len;
+        advance(p);
+        if (p->failed) return NULL;
+        if (p->cur.kind != TOK_DOT) break;
+        buf[blen++] = '.';
+        advance(p);
+        if (p->failed) return NULL;
+    }
+    char *name = (char *)malloc((size_t)blen + 1u);
+    memcpy(name, buf, blen);
+    name[blen] = '\0';
+    return name;
+}
+
+/* Const-Bibliothek-Scan (v0.18, siehe NOVALANG_SPEC_v0.18.md): verarbeitet
+   EINE "--ref"-Referenzdatei komplett auf dem bereits vorhandenen Parser
+   p (p->mod MUSS schon ein gueltiges, allokiertes NcModule sein) - tauscht
+   dafuer VORUEBERGEHEND p->lx/p->cur auf einen eigenen Sub-Lexer ueber
+   `src` aus und stellt beides am Ende wieder her, damit der Aufrufer
+   (nc_parse_module()) danach exakt dort weiterparsen kann, wo er war.
+   Erkennt NUR die schmale Grammatik "Namespace X.Y ((Public|Private)?
+   Structure Name ((Public|Private)? Const Ident As Integer =
+   ConstIntExpr NEWLINE)* End Structure NEWLINE)* End Namespace" -
+   JEDER andere Inhalt (z.B. ein Module, eine Function) ist ein ECHTER
+   Fehler, KEIN stillschweigend ignoriertes "unbekanntes Konstrukt". Jede
+   gefundene Const wird unter ihrem VOLL QUALIFIZIERTEN Namen
+   ("Namespace.Structure.Const") in p->mod->int_var_* eingetragen -
+   codegen-seitig IDENTISCH zu einer gewoehnlichen Const (siehe ast.h). */
+static void scan_const_library(NcParser *p, const char *src, uint32_t len) {
+    NcLexer sub_lx;
+    nc_lexer_init(&sub_lx, src, len);
+    NcLexer *saved_lx = p->lx;
+    NcToken saved_cur = p->cur;
+    p->lx = &sub_lx;
+    advance(p);
+    skip_newlines(p);
+
+    char *ns_name = NULL;
+    if (p->cur.kind != TOK_KW_NAMESPACE) { fail(p, "'Namespace' erwartet (Referenz-/Bibliotheksdatei)"); goto restore; }
+    advance(p);
+    if (p->failed) goto restore;
+    ns_name = parse_namespace_name(p);
+    if (p->failed) goto restore;
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) goto restore;
+    skip_newlines(p);
+
+    for (;;) {
+        skip_optional_visibility(p);
+        if (p->failed) goto restore;
+        if (p->cur.kind != TOK_KW_STRUCTURE) break;
+        advance(p); /* "Structure" */
+        if (p->cur.kind != TOK_IDENT) { fail(p, "Structure-Name erwartet"); goto restore; }
+        char struct_name[128];
+        if (p->cur.len >= sizeof(struct_name)) { fail(p, "Structure-Name zu lang"); goto restore; }
+        uint32_t sn_len = p->cur.len;
+        memcpy(struct_name, p->cur.text, sn_len);
+        struct_name[sn_len] = '\0';
+        advance(p);
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) goto restore;
+        skip_newlines(p);
+
+        for (;;) {
+            skip_optional_visibility(p);
+            if (p->failed) goto restore;
+            if (p->cur.kind != TOK_KW_CONST) break;
+            advance(p); /* "Const" */
+            if (p->cur.kind != TOK_IDENT) { fail(p, "Konstantenname erwartet"); goto restore; }
+            char qualified[256];
+            int n = snprintf(qualified, sizeof(qualified), "%s.%s.%.*s",
+                              ns_name, struct_name, (int)p->cur.len, p->cur.text);
+            if (n <= 0 || (size_t)n >= (int)sizeof(qualified)) { fail(p, "Konstantenname zu lang"); goto restore; }
+            advance(p);
+            expect_kind(p, TOK_KW_AS, "'As'");
+            if (p->failed) goto restore;
+            if (!is_ident(p, "Integer")) { fail(p, "'Integer' erwartet (einzig unterstuetzter Const-Typ in dieser Version)"); goto restore; }
+            advance(p);
+            expect_kind(p, TOK_EQUALS, "'='");
+            if (p->failed) goto restore;
+            int64_t val;
+            if (parse_const_int_literal_expr(p, &val) != 0) goto restore;
+            expect_kind(p, TOK_NEWLINE, "Zeilenende");
+            if (p->failed) goto restore;
+            if (find_int_var(p, qualified, (uint32_t)n) >= 0) { fail(p, "Konstante bereits definiert"); goto restore; }
+            if (p->mod->int_var_count >= 64u) { fail(p, "zu viele Integer-Variablen (v0.3-Limit 64)"); goto restore; }
+            uint32_t idx = p->mod->int_var_count;
+            char *name_dup = (char *)malloc((size_t)n + 1u);
+            memcpy(name_dup, qualified, (size_t)n + 1u);
+            p->mod->int_var_names[idx] = name_dup;
+            p->mod->int_var_initial[idx] = val;
+            p->mod->int_var_is_const[idx] = 1;
+            p->mod->int_var_count++;
+            skip_newlines(p);
+        }
+
+        expect_kind(p, TOK_KW_END, "'End'");
+        expect_kind(p, TOK_KW_STRUCTURE, "'Structure'");
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) goto restore;
+        skip_newlines(p);
+    }
+
+    expect_kind(p, TOK_KW_END, "'End'");
+    expect_kind(p, TOK_KW_NAMESPACE, "'Namespace'");
+    if (!p->failed && p->cur.kind != TOK_EOF) expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    skip_newlines(p);
+    if (!p->failed && p->cur.kind != TOK_EOF) fail(p, "unerwarteter Inhalt nach 'End Namespace' (Referenzdatei erlaubt NUR Namespace/Structure/Const)");
+
+restore:
+    free(ns_name);
+    p->lx = saved_lx;
+    p->cur = saved_cur;
+}
+
+NcModule *nc_parse_module(NcLexer *lx, char *out_error, uint32_t out_error_cap,
+                           const NcRefSource *refs, uint32_t ref_count) {
     NcParser p;
     memset(&p, 0, sizeof(p));
+
+    /* v0.18: mod wird JETZT SCHON allokiert (statt erst nach dem
+       Hauptdatei-Modulnamen, wie in v0.1-v0.17) - die Referenzdateien
+       (siehe scan_const_library()) muessen ihre Const-Eintraege VOR dem
+       eigentlichen Parsen der Hauptdatei eintragen, damit ein
+       punktgetrennter Verweis wie "Nova.Types.Int32.MinValue" INNERHALB
+       der Hauptdatei bereits aufloesbar ist. mod->name bleibt bis zur
+       Hauptdatei-Modulnamen-Zeile NULL. */
+    NcModule *mod = (NcModule *)calloc(1, sizeof(NcModule));
+    p.mod = mod;
+
+    for (uint32_t i = 0; i < ref_count; ++i) {
+        scan_const_library(&p, refs[i].src, refs[i].len);
+        if (p.failed) {
+            char tmp[512];
+            snprintf(tmp, sizeof(tmp), "%s: %s", refs[i].filename, p.error);
+            snprintf(out_error, out_error_cap, "%s", tmp);
+            return NULL;
+        }
+    }
+
     p.lx = lx;
     advance(&p);
     skip_newlines(&p);
 
+    /* v0.17 (siehe NOVALANG_SPEC_v0.17.md): optionale "Namespace X.Y"-
+       Umschliessung GENAU EINES Module - wird am Ende durch ein
+       passendes "End Namespace" geschlossen (siehe unten). */
+    char *namespace_name = NULL;
+    int has_namespace = 0;
+    if (p.cur.kind == TOK_KW_NAMESPACE) {
+        advance(&p);
+        if (p.failed) goto error;
+        namespace_name = parse_namespace_name(&p);
+        if (p.failed) goto error;
+        has_namespace = 1;
+        expect_kind(&p, TOK_NEWLINE, "Zeilenende");
+        if (p.failed) { free(namespace_name); goto error; }
+        skip_newlines(&p);
+    }
+
+    skip_optional_visibility(&p);
     expect_kind(&p, TOK_KW_MODULE, "'Module'");
-    if (p.failed) goto error;
+    if (p.failed) { free(namespace_name); goto error; }
     if (p.cur.kind != TOK_IDENT) { fail(&p, "Modulname erwartet"); goto error; }
     char *mod_name = dup_ident(&p);
     advance(&p);
@@ -1010,9 +1637,7 @@ NcModule *nc_parse_module(NcLexer *lx, char *out_error, uint32_t out_error_cap) 
     if (p.failed) { free(mod_name); goto error; }
     skip_newlines(&p);
 
-    NcModule *mod = (NcModule *)calloc(1, sizeof(NcModule));
     mod->name = mod_name;
-    p.mod = mod;
 
     /* v0.9-Vorab-Scan (siehe NcParser::all_func_names-Kommentar oben):
        sammelt die Namen ALLER "Function <Ident>(..." im Quelltext, BEVOR
@@ -1039,14 +1664,30 @@ NcModule *nc_parse_module(NcLexer *lx, char *out_error, uint32_t out_error_cap) 
         }
     }
 
-    while (!p.failed && p.cur.kind == TOK_KW_FUNCTION) {
-        int is_first = (mod->function_count == 0);
-        NcFunction *fn = parse_function(&p, is_first);
+    /* v0.17: Module-Koerper darf jetzt auch "Const"-Deklarationen VOR/
+       ZWISCHEN den Functions enthalten (z.B. "Public Const PI As
+       Integer = ..." direkt im Module, nicht nur innerhalb eines
+       Funktionskoerpers) - siehe parse_const_decl(). */
+    for (;;) {
+        skip_optional_visibility(&p);
         if (p.failed) goto error;
-        if (mod->function_count >= 16u) { fail(&p, "zu viele Functions (v0.9-Limit 16)"); goto error; }
-        mod->functions[mod->function_count] = fn;
-        mod->function_count++;
-        skip_newlines(&p);
+        if (p.cur.kind == TOK_KW_CONST) {
+            parse_const_decl(&p);
+            if (p.failed) goto error;
+            skip_newlines(&p);
+            continue;
+        }
+        if (p.cur.kind == TOK_KW_FUNCTION) {
+            int is_first = (mod->function_count == 0);
+            NcFunction *fn = parse_function(&p, is_first);
+            if (p.failed) goto error;
+            if (mod->function_count >= 16u) { fail(&p, "zu viele Functions (v0.9-Limit 16)"); goto error; }
+            mod->functions[mod->function_count] = fn;
+            mod->function_count++;
+            skip_newlines(&p);
+            continue;
+        }
+        break;
     }
 
     expect_kind(&p, TOK_KW_END, "'End'");
@@ -1055,10 +1696,25 @@ NcModule *nc_parse_module(NcLexer *lx, char *out_error, uint32_t out_error_cap) 
         expect_kind(&p, TOK_NEWLINE, "Zeilenende");
     }
     skip_newlines(&p);
-    if (!p.failed && p.cur.kind != TOK_EOF) { fail(&p, "unerwarteter Inhalt nach 'End Module' (nur ein Module pro Datei)"); }
+    if (p.failed) goto error;
+
+    /* v0.17: bei "Namespace"-Umschliessung MUSS hier passend "End
+       Namespace" folgen, statt direkt EOF/Folgeinhalt zu erwarten. */
+    if (has_namespace) {
+        expect_kind(&p, TOK_KW_END, "'End'");
+        expect_kind(&p, TOK_KW_NAMESPACE, "'Namespace'");
+        if (!p.failed && p.cur.kind != TOK_EOF) {
+            expect_kind(&p, TOK_NEWLINE, "Zeilenende");
+        }
+        skip_newlines(&p);
+        if (p.failed) goto error;
+    }
+
+    if (p.cur.kind != TOK_EOF) { fail(&p, "unerwarteter Inhalt nach 'End Module'/'End Namespace' (nur ein Module pro Datei)"); }
     if (p.failed) goto error;
     if (mod->function_count == 0) { fail(&p, "'Function Main' fehlt"); goto error; }
 
+    mod->namespace_name = namespace_name;
     return mod;
 
 error:

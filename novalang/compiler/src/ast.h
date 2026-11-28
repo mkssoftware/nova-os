@@ -19,7 +19,11 @@ typedef enum NcStmtKind {
     STMT_WHILE, /* "While lhs <op> rhs ... End While", siehe NOVALANG_SPEC_v0.6.md - nutzt dieselben if_*-Felder wie STMT_IF (siehe unten) */
     STMT_WRITEBUFFER, /* "Console.WriteBuffer(buffer, lengthExpr)", siehe NOVALANG_SPEC_v0.7.md - Laufzeit-Textausgabe mit Laufzeit-Laenge, KEIN automatisches "\r\n" (anders als WriteLine) */
     STMT_ASSIGN_CALL, /* "x = FuncName(arg1, arg2, ...)" - Aufruf einer anderen Function, siehe NOVALANG_SPEC_v0.9.md */
-    STMT_FUNC_RETURN /* "Return IntExpr" INNERHALB einer Nicht-Main-Function - echtes call/ret, siehe NOVALANG_SPEC_v0.9.md. ANDERS als STMT_RETURN (das bleibt Mains Spezialfall: literal-only, YIELD-Endlosschleife) */
+    STMT_FUNC_RETURN, /* "Return IntExpr" INNERHALB einer Nicht-Main-Function - echtes call/ret, siehe NOVALANG_SPEC_v0.9.md. ANDERS als STMT_RETURN (das bleibt Mains Spezialfall: literal-only, YIELD-Endlosschleife) */
+    STMT_THROW, /* "Throw New <Typname>(StringExpr)" (v0.19, siehe NOVALANG_SPEC_v0.19.md) - der Exception-Typname wird geparst, aber NICHT gespeichert (kein Exception-Typsystem). Fuer sich allein (ausserhalb eines Try, siehe STMT_TRY) gibt sie die Nachricht aus (teilt sich string_arg/string_len mit STMT_WRITELINE) und haelt den Prozess danach PERMANENT an (dieselbe YIELD-Endlosschleife wie STMT_RETURN) - NovaOS kennt sonst kein Stack-Unwinding (siehe NOVALANG_SPEC_v0.1.md Abschnitt 3). */
+    STMT_ASSIGN_INT_FROM_DBL, /* "x = ToInt(DblExpr)" (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte Gleitkomma-nach-Ganzzahl-Konvertierung (cvttsd2si, Abschneiden Richtung Null) in eine bereits per "Dim x As Integer" deklarierte Ganzzahlvariable. Die Bruecke, die beweist, dass die SSE2-Arithmetik (STMT_ASSIGN_DBL) tatsaechlich lief - ueber die bestehende If/WriteLine-Maschinerie testbar, ohne eine eigene Double-Vergleichsinstruktion zu brauchen. */
+    STMT_ASSIGN_DBL, /* "x = DblExpr" (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte Laufzeit-Gleitkomma-Zuweisung per SSE2 (movsd/addsd/subsd/mulsd/divsd), fuer eine per "Dim x As Double = DblExpr" deklarierte Laufzeit-Variable. ANDERS als die seit v0.20 bestehenden "Const ... As Double" (siehe NcModule::double_var_*), die rein compile-time bleiben. */
+    STMT_TRY /* "Try ... Catch ... End Try" (v0.21, siehe NOVALANG_SPEC_v0.21.md) - teilt sich if_then_body (Try-Koerper)/if_else_body (Catch-Koerper) mit STMT_IF. EINFACHE, NICHT verschachtelbare Version: faengt JEDEN "Throw" innerhalb des Try-Koerpers ab (kein Exception-Typsystem, daher kein typselektives Catch) und fuehrt dann den Catch-Koerper aus, statt den Prozess anzuhalten. KEIN Stack-Unwinding ueber Funktionsgrenzen - ein Throw in einer AUFGERUFENEN Function wird vom Try der aufrufenden Function NICHT abgefangen. */
 } NcStmtKind;
 
 /* Ein Operand von SysCall(...)/PokeInt(...) - absichtlich nur Literal/
@@ -58,6 +62,21 @@ typedef struct NcIntTerm {
     uint32_t   var_index;
     struct NcIntTerm *next;
 } NcIntTerm;
+
+/* Ein einzelner Term einer echten Laufzeit-Gleitkomma-Expression (v0.22,
+   siehe NOVALANG_SPEC_v0.22.md) - "+"/"-"/"*"/"/"-verkettete Folge von
+   Double-Literalen/Int-Literalen(promoviert)/Double-Variablen, links-
+   nach-rechts ausgewertet (KEINE Operator-Praezedenz, bewusst analog zu
+   NcIntTerm - "a + b * c" bedeutet hier "(a + b) * c", nicht IEEE-
+   uebliche Punkt-vor-Strich-Regel; eine spaetere Version koennte das
+   nachruesten). op wird beim ersten Term ignoriert. */
+typedef struct NcDblTerm {
+    char       op;         /* '+', '-', '*' oder '/', ignoriert beim ersten Term */
+    int        is_var;     /* 0 = Literal (in `literal`), 1 = Double-Variable (in `var_index`) */
+    double     literal;
+    uint32_t   var_index;  /* Index in mod->dbl_var_* */
+    struct NcDblTerm *next;
+} NcDblTerm;
 
 /* Vergleichsoperatoren fuer "If lhs <op> rhs Then" (siehe Parser). */
 typedef enum NcCmpOp {
@@ -137,6 +156,16 @@ typedef struct NcStmt {
     struct NcStmt *if_then_body;
     struct NcStmt *if_else_body; /* NULL = kein Else */
 
+    /* STMT_ASSIGN_DBL (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte
+       Laufzeit-Gleitkomma-Zuweisung, Gegenstueck zu STMT_ASSIGN_INT. */
+    uint32_t    assign_dbl_var_index;
+    NcDblTerm  *assign_dbl_expr;
+
+    /* STMT_ASSIGN_INT_FROM_DBL (v0.22): teilt sich assign_var_index
+       (Ziel-Integer-Slot, wie STMT_ASSIGN_INT/_SYSCALL/_CALL) mit der
+       Quell-Gleitkomma-Expression in assign_dbl_expr (wiederverwendet,
+       da pro Knoten ohnehin nur EIN kind aktiv ist). */
+
     struct NcStmt *next;
 } NcStmt;
 
@@ -160,6 +189,15 @@ typedef struct NcFunction {
 
 typedef struct NcModule {
     char       *name;
+    /* v0.17 (siehe NOVALANG_SPEC_v0.17.md): optionaler, ggf. mit "."
+       qualifizierter "Namespace X.Y ... End Namespace"-Name, der GENAU
+       EIN Module umschliesst. NULL = keine Namespace-Umschliessung (wie
+       bei jedem v0.1-v0.16-Programm). Rein strukturell/informativ in
+       dieser Version - Codegen und Variablenaufloesung (lookup_var())
+       ignorieren ihn vollstaendig, es gibt noch KEINE echte Mehrdatei-
+       Kompilation/Namespace-Aufloesung ueber Modulgrenzen hinweg (bewusst
+       auf eine spaetere Version verschoben). */
+    char       *namespace_name;
     NcFunction *functions[16]; /* v0.9: mehrere Functions, functions[0] MUSS "Main" sein */
     uint32_t    function_count;
 
@@ -168,10 +206,46 @@ typedef struct NcModule {
        DATA-Section, Reihenfolge = Deklarationsreihenfolge. Anders als
        String-"Dim" (v0.2, rein compile-time) braucht das ECHTEN
        Laufzeit-Speicher, daher hier auf Modulebene statt nur in der
-       Parser-eigenen Symboltabelle. */
+       Parser-eigenen Symboltabelle. int_var_is_const[i] (v0.17, siehe
+       NOVALANG_SPEC_v0.17.md "Const Ident As Integer = ...") markiert,
+       welche dieser Slots vom Parser gegen erneute Zuweisung (siehe
+       parse_assign()) geschuetzt werden - Codegen behandelt Const- und
+       gewoehnliche Dim-Integer-Slots IDENTISCH (gleiche DATA-Section-
+       Initialisierung, gleiche Adressberechnung), nur der Parser kennt
+       den Unterschied. */
     char      *int_var_names[64];
     int64_t    int_var_initial[64];
+    int        int_var_is_const[64];
     uint32_t   int_var_count;
+
+    /* Double-Konstanten (v0.20, siehe NOVALANG_SPEC_v0.20.md): "Const
+       Ident As Double = GleitkommaLiteral" - ANDERS als Integer-Const
+       KEIN Laufzeit-DATA-Section-Slot (es gibt keine FPU-Codegenerierung
+       in dieser Version) - rein eine Compile-Zeit-Konstante, die NUR
+       innerhalb eines StringExpr (Console.WriteLine/Dim-String, siehe
+       parse_string_expr() in parser.c) durch ihre EINMALIG zur
+       Compile-Zeit formatierte Dezimaldarstellung ersetzt wird. Codegen
+       (codegen_x86.c) sieht diese Tabelle nie - bewusst KEINE erfundene
+       Laufzeit-Gleitkomma-Unterstuetzung. IMMER const (es gibt kein
+       "Dim ... As Double" - eine schreibbare, aber nie lesbare/nutzbare
+       Laufzeit-Variable waere toter Code). */
+    char      *double_var_names[16];
+    double     double_var_initial[16];
+    uint32_t   double_var_count;
+
+    /* Laufzeit-Double-Variablen (v0.22, siehe NOVALANG_SPEC_v0.22.md):
+       "Dim x As Double = DblExpr" - ECHTE Laufzeit-Gleitkommavariable,
+       anders als double_var_* oben (die bleiben rein compile-time, siehe
+       deren Kommentar). Eigene Tabelle UND eigener 8-Byte-Slot-Bereich
+       in der DATA-Section, direkt hinter den Integer-Slots (siehe
+       codegen_x86.c dbl_var_addr()/nc_codegen_x86()) - getrennt von
+       int_var_*, damit 4-Byte-Integer- und 8-Byte-Double-Slots sich
+       nicht gegenseitig verschieben. KEINE eigene Const-Variante in
+       dieser Version (eine schreibbare Laufzeit-Variable ist bereits
+       der Zweck; eine Double-Const bleibt weiterhin double_var_* oben). */
+    char      *dbl_var_names[32];
+    double     dbl_var_initial[32];
+    uint32_t   dbl_var_count;
 
     /* Byte-Puffer fuer Syscall-Argument-Structs (v0.5, siehe
        NOVALANG_SPEC_v0.5.md): "Dim buf As Buffer(N)" reserviert N

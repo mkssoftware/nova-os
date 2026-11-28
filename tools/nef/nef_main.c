@@ -713,8 +713,8 @@ static void print_usage(void) {
            "  nef validate <in.nef>\n"
            "  nef inspect  <in.nef>\n"
            "  nef dump     <in.nef>\n"
-           "  nef sign     <in.nef> ...   (noch nicht implementiert, Phase 5)\n"
-           "  nef verify   <in.nef> ...   (noch nicht implementiert, Phase 5)\n"
+           "  nef sign     <in.nef>   (HMAC-SHA-256 Dev-Signatur, braucht eine vorhandene SIGNATURES-Section)\n"
+           "  nef verify   <in.nef>   (prueft eine vorhandene Signatur)\n"
            "  nef test\n");
 }
 

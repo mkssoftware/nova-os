@@ -100,6 +100,12 @@
    bewusst NICHT Teil dieser Aenderung (Scope-Grenze, keine
    Ueberkonstruktion mitten in einer anderen Aufgabe). */
 #define SCHEDULER_THREAD_COUNT 40u
+/* Gemeinsame Standard-Prioritaet fuer scheduler_admit_slot() - siehe dort
+   und scheduler.c's SCHEDULER_DEFAULT_PRIORITY-Kommentar (gleiche
+   Prioritaet fuer alle dauerhaften Produktions-Slots, da RT_POLICY_EDF
+   keine Deadline-Auffrischung kennt und CFS bei gleichem Gewicht echt
+   fair rotiert). */
+#define SCHEDULER_DEFAULT_PRIORITY 100u
 #define SCHEDULER_FRAME_SIZE   68u
 /* Wie SCHEDULER_FRAME_SIZE, aber fuer einen Slot, der NACH Ring 3 wechselt
    (siehe scheduler_claim_dynamic_user_slot) - 8 Byte groesser, weil ein
@@ -212,7 +218,18 @@ int worksteal_enqueue(uint32_t slot, const ws_task_entry_t *task);
    (RT-Bit gesetzt, inkompatible harte Affinitaet, oder Victim-Queue leer). */
 int worksteal_try_steal(uint32_t victim_slot, uint32_t thief_slot, ws_task_entry_t *out_task);
 
-#define RT_CAPACITY    8u
+/* War 8 (eigener, von scheduler_contexts[] getrennter Nummernraum ohne
+   jede Bruecke dazwischen - siehe project_vision_wiring_cap_core_shutdown
+   fuer den urspruenglichen Befund). Auf SCHEDULER_THREAD_COUNT angehoben
+   (2026-11-27, Vision-"verdrahte alles"-Auftrag), weil scheduler_on_tick()
+   RT/CFS jetzt bei JEDEM Tick ECHT als primaere Auswahl befragt (siehe
+   scheduler_admit_slot/scheduler_withdraw_slot unten) - bei nur 8 Plaetzen
+   fuer real ueber 20 gleichzeitig laufende Produktionsprozesse wuerde die
+   Tabelle sofort voll sein und nicht registrierte Slots wuerden fuer immer
+   verhungern (der eingetragene Rest wird bevorzugt, der alte Round-Robin-
+   Fallback kaeme fuer sie nie mehr zum Zug). Mit 40 passt jeder reale Slot
+   hinein. */
+#define RT_CAPACITY    SCHEDULER_THREAD_COUNT
 #define RT_POLICY_EDF  1u
 #define RT_POLICY_FIFO 2u
 #define RT_POLICY_RR   3u
@@ -228,8 +245,13 @@ int rt_task_register(uint32_t owner, uint32_t deadline_ticks, uint32_t priority,
 int rt_select_next(uint32_t *out_slot);
 /* 0 = Deadline eingehalten, -1 = verpasst (erhoeht den Miss-Counter). */
 int rt_check_deadline(uint32_t slot, uint32_t current_tick);
+/* Gibt rt_table[slot] frei (state=FREE) - fuer Selbsttests, die ihre
+   eigenen synthetischen Eintraege NICHT in der echten, von
+   scheduler_on_tick() gelesenen Tabelle hinterlassen duerfen. */
+void rt_task_release(uint32_t slot);
 
-#define CFS_CAPACITY 8u
+/* Siehe RT_CAPACITY-Kommentar oben - dieselbe Begruendung. */
+#define CFS_CAPACITY SCHEDULER_THREAD_COUNT
 
 void cfs_initialize(void);
 int cfs_self_test(void); /* 0 = ok */
@@ -239,6 +261,8 @@ int cfs_task_enqueue(uint32_t owner, uint32_t weight, uint32_t *out_slot);
 /* 0 = Erfolg (*out_slot = Slot mit kleinster vruntime), -1 wenn keiner runnable. */
 int cfs_pick_next(uint32_t *out_slot);
 void cfs_update_vruntime(uint32_t slot, uint32_t elapsed_ticks);
+/* Wie rt_task_release(), fuer die CFS-Tabelle. */
+void cfs_task_release(uint32_t slot);
 
 #define QOS_CLASS_COUNT  4u
 #define QOS_CLASS_RT     0u
@@ -261,5 +285,23 @@ int qos_query(uint32_t qos_class, uint32_t *out_budget, uint32_t *out_max);
    invertiertem Gewicht (256-priority, min. 1). 0 = Erfolg (*out_slot
    gesetzt), -1 wenn kein Platz/Budget. */
 int scheduler_admit_task(uint32_t owner, uint32_t priority, uint32_t qos_class, uint32_t *out_slot);
+
+/* Bruecke zwischen RT/CFS' eigenem Nummernraum und den echten
+   scheduler_contexts[]-Slots (2026-11-27, Vision-"verdrahte alles"-
+   Auftrag): registriert den schon per scheduler_claim_dynamic_slot()/
+   scheduler_claim_dynamic_user_slot() belegten echten slot zusaetzlich
+   bei RT (falls priority >= SCHED_RT_THRESHOLD) oder CFS, indem `owner`
+   bewusst auf die echte Slot-Nummer gesetzt wird statt auf eine PID -
+   scheduler_on_tick() liest genau dieses owner-Feld zurueck, um von
+   rt_select_next()/cfs_pick_next()s Tabellen-Index auf den echten Slot
+   zu kommen. Rein additiv: ein Slot, der NIE admittiert wird, verhaelt
+   sich exakt wie vor dieser Aenderung (reiner Round-Robin-Fallback).
+   0 = Erfolg, -1 wenn slot ungueltig oder RT/CFS-Tabelle voll (nicht
+   fatal - der Slot bleibt dann einfach unregistriert). */
+int scheduler_admit_slot(uint32_t slot, uint32_t priority, uint32_t qos_class);
+/* Entfernt eine per scheduler_admit_slot() angelegte RT/CFS-Registrierung
+   wieder (von scheduler_release_dynamic_slot() aufgerufen) - No-Op, wenn
+   der Slot nie registriert war. */
+void scheduler_withdraw_slot(uint32_t slot);
 
 #endif

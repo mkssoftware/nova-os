@@ -1,485 +1,460 @@
-# NovaOS Vision
+# NovaOS – Vision, Philosophie und verbindliche Entwicklungsgrundsätze
+
+> **Status:** Dies ist die aktuelle, verbindliche Fassung (ersetzt die
+> vorherige, kürzere Fassung dieses Dokuments vom 2026-11-19 ff. -
+> siehe `git log -- docs/NovaOS_Vision.md` für deren Wortlaut). Die
+> Kernthemen (Capabilities, Solutions, Aufgabe statt Anwendung, Daten
+> statt Dateiformate, kontextbewusste Oberfläche, Self-Healing,
+> Sicherheit, KI optional) sind identisch - diese Fassung formalisiert
+> sie zu einem verbindlichen, nummerierten Regelwerk mit einem
+> konkreten Algorithmus für den Capability-Graphen (Abschnitt 3) und
+> einer expliziten Verbotsliste für Entwicklungsagenten (Abschnitt 15).
+
+## 1. Die Vision
+
+NovaOS ist nicht einfach ein weiteres Betriebssystem und soll weder eine Kopie von Windows noch von Linux oder macOS werden.
+NovaOS verfolgt einen grundlegend anderen Ansatz in der Interaktion zwischen Mensch und Computer.
+Das Betriebssystem soll den Menschen bei seiner Arbeit unterstützen, für ihn mitdenken, technische Komplexität übernehmen und ihm unnötige Entscheidungen abnehmen, ohne ihn zu bevormunden oder seine Entscheidungsfreiheit einzuschränken.
+Der Benutzer soll sich auf sein Ziel konzentrieren können, während NovaOS sich um den technischen Weg dorthin kümmert.
+NovaOS soll helfen, nicht erschlagen.
+
+Die zentrale Philosophie lautet:
+
+> Komplexität im Inneren. Einfachheit nach außen. Freiheit für den Menschen.
 
-## Zweck dieses Dokuments
+Sämtliche zukünftigen Architekturentscheidungen, Implementierungen, Systemkomponenten und Benutzeroberflächen müssen sich an dieser Philosophie orientieren.
 
-Dieses Dokument beschreibt die langfristige Vision von NovaOS. Es dient Codex und anderen Entwicklungstools als Leitlinie dafür, **was NovaOS werden soll**, welche Grundprinzipien gelten und welche Richtung bei Architektur, Oberfläche und Funktionen einzuhalten ist.
+## 2. Abkehr vom klassischen anwendungszentrierten Betriebssystem
 
-NovaOS soll kein weiterer Windows-, Linux- oder macOS-Klon werden. Bewährte Bedienmuster dürfen erhalten bleiben, aber NovaOS soll neue Grundlagen schaffen, wie Menschen mit Computern, Daten, Aufgaben und Software arbeiten.
+Klassische Betriebssysteme stellen Programme in den Mittelpunkt. Der Benutzer muss wissen, welches Programm er benötigt, welche Dateiformate unterstützt werden und wie unterschiedliche Programme miteinander zusammenarbeiten.
 
----
+NovaOS verfolgt stattdessen einen objekt- und absichtsorientierten Ansatz. Im Mittelpunkt stehen:
 
-# 1. Grundidee
+- Der Benutzer.
+- Seine Absicht.
+- Seine Daten und Objekte.
+- Die verfügbaren Fähigkeiten.
+- Die daraus entstehenden Arbeitsumgebungen.
+
+Klassische Programme werden weiterhin unterstützt, sind jedoch nicht das primäre Arbeitsmodell von NovaOS.
 
-NovaOS stellt nicht Programme in den Mittelpunkt, sondern:
+NovaOS unterscheidet grundsätzlich zwischen:
 
-- die Aufgabe des Nutzers,
-- den aktuellen Kontext,
-- die vorhandenen Daten,
-- verfügbare Fähigkeiten,
-- und das gewünschte Ergebnis.
+**Programs**
+Klassische, eigenständig ausführbare Programme mit eigener Funktionalität und gegebenenfalls eigener Benutzeroberfläche.
 
-Der Nutzer soll möglichst wenig darüber nachdenken müssen, **welches Programm** er benötigt oder **welches Dateiformat** gerade verwendet wird.
+**Libraries**
+Wiederverwendbare technische Bibliotheken, die Funktionen und Schnittstellen für Programme, Systemdienste und Capabilities bereitstellen.
 
-Stattdessen soll NovaOS verstehen:
+**Capabilities**
+Eigenständige, registrierbare, kombinierbare und wiederverwendbare Fähigkeiten. Eine Capability erfüllt eine definierte Aufgabe und beschreibt ihre Eingaben, Ausgaben, semantische Bedeutung, Voraussetzungen, Berechtigungen und Ressourcenanforderungen.
 
-> Was möchte der Nutzer erreichen und welche Daten und Fähigkeiten werden dafür benötigt?
+> **Begriffsabgrenzung (wichtig, siehe `docs/kernel/NOVAOS_VISION_GAP_ANALYSIS.md`):**
+> Der Kernel kennt bereits `SECURITY_CAP_*` (z. B. `SECURITY_CAP_IPC`,
+> `SECURITY_CAP_DISPLAY_SYSTEM_UI`) - das sind reine
+> **Sicherheitsberechtigungen** (eine feste, kleine Bitmaske, die ein
+> Prozess beim Start anfordert, siehe `security.h`/`cap.c`). Das ist
+> NICHT dasselbe wie eine **Capability** im Sinne dieser Vision (eine
+> registrierte, semantisch beschriebene, komponierbare Funktionseinheit
+> mit typisierten Ein-/Ausgaben). Beide Konzepte werden gebraucht und
+> dürfen nicht verwechselt werden - eine Vision-Capability BRAUCHT
+> typischerweise eine oder mehrere Security-Caps, UM ausgeführt werden
+> zu dürfen, ist aber selbst ein ganz anderes, höheres Konzept.
 
----
+**Solutions**
+Dynamisch zusammengesetzte Arbeitsumgebungen, die aus Capabilities, Datenobjekten, Benutzeroberflächen, Zuständen und Arbeitsabläufen entstehen.
 
-# 2. Nutzergefühl
+Eine Solution muss nicht vollständig im Voraus programmiert worden sein. Sie kann zur Laufzeit entsprechend der Benutzerabsicht entstehen und sich während der Arbeit erweitern. Vordefinierte, gespeicherte und reproduzierbare Solutions bleiben ebenfalls möglich.
 
-NovaOS soll sich:
+## 3. Dynamischer Capability-Graph
 
-- warm,
-- vertraut,
-- ruhig,
-- hochwertig,
-- ausgeglichen,
-- modern,
-- aber nicht hektisch
+Der Capability-Graph ist eine zentrale technologische Grundlage von NovaOS.
 
-anfühlen.
+Ausgehend von einem oder mehreren Benutzerobjekten ermittelt NovaOS sämtliche registrierten Capabilities, die mit diesen Objekten arbeiten können.
 
-Das System soll den Nutzer bei seiner Arbeit unterstützen, ohne sich ständig in den Vordergrund zu drängen.
+Beispiel: Der Benutzer öffnet eine JPEG-Datei. NovaOS muss:
 
-Die Oberfläche soll visuelles Rauschen vermeiden.
+1. Den tatsächlichen Datentyp und die Eigenschaften des Objekts ermitteln.
+2. Alle unmittelbar kompatiblen Capabilities erfassen.
+3. Die möglichen Ausgaben dieser Capabilities ermitteln.
+4. Weitere Capabilities finden, welche diese Ausgaben entgegennehmen können.
+5. Diesen Vorgang rekursiv fortführen.
+6. Technisch mögliche Verbindungen erkennen.
+7. Voraussetzungen und zusätzliche Eingaben berücksichtigen.
+8. Die erreichbaren Möglichkeiten anhand der Benutzerabsicht bewerten.
+9. Eine geeignete Solution zusammenstellen.
+10. Ausschließlich relevante Funktionen in der Benutzeroberfläche präsentieren.
 
-Der Nutzer soll das Gefühl haben:
+Beispielhafte Verbindungen:
 
-> NovaOS arbeitet mit mir und nicht gegen mich.
+```
+JPEG
+ ├── Bildanzeige
+ ├── JPEG-Decoder
+ │    └── PixelBuffer
+ │         ├── Zuschneiden
+ │         ├── Farbkorrektur
+ │         ├── Freistellen
+ │         ├── PNG-Encoder
+ │         └── WebP-Encoder
+ │
+ ├── Texterkennung
+ │    └── Text
+ │         ├── Übersetzung
+ │         ├── Textbearbeitung
+ │         ├── Sprachausgabe
+ │         └── Dokumentenerstellung
+ │
+ └── Metadatenanalyse
+      ├── Standortinformationen
+      ├── Aufnahmedatum
+      └── Kamerainformationen
+```
 
----
+Capabilities dürfen nicht voraussetzen müssen, dass sie andere Capabilities kennen. NovaOS erkennt kompatible Verbindungen selbstständig anhand typisierter Schnittstellen, semantischer Informationen und deklarierter Voraussetzungen.
 
-# 3. Vertraute Bedienung, neue Grundlagen
+Der Graph muss mehrere Eingaben und Ausgaben unterstützen und daher über die Eigenschaften eines einfachen Baumes hinausgehen.
 
-Grundlegende bekannte Bedienmuster bleiben erhalten, solange sie sinnvoll sind:
+Die Graph-Ermittlung erfolgt ausschließlich anhand registrierter Metadaten. Die bloße Suche nach möglichen Fähigkeiten darf deren ausführbaren Code nicht starten.
 
-- Fenster
-- Dateien
-- Drag & Drop
-- Rechtsklick
-- Suche
-- Einstellungen
-- Taskleiste / Startbereich
-- Maus- und Tastaturbedienung
+Zyklen, redundante Konvertierungen, kombinatorische Explosionen und unnötige Verarbeitung müssen verhindert werden. Der Graph muss bedarfsgerecht, inkrementell, ressourcenbewusst und deterministisch auflösbar sein.
 
-NovaOS darf diese Grundlagen jedoch erweitern oder an geeigneten Stellen neue Bedienprinzipien schaffen.
+## 4. Benutzerabsicht als Grundlage
 
-Ziel ist:
+Technische Kompatibilität allein entscheidet nicht darüber, welche Funktionen dem Benutzer angeboten werden. NovaOS muss zusätzlich berücksichtigen, was der Benutzer wahrscheinlich erreichen möchte.
 
-> Neu im Denken, vertraut in der Bedienung.
+Hierfür können unter anderem folgende Informationen verwendet werden:
 
----
+- Aktuelle Benutzeraktion.
+- Ausgewählte Objekte.
+- Aktueller Arbeitskontext.
+- Bereits ausgeführte Arbeitsschritte.
+- Explizit formulierte Ziele.
+- Eigenschaften der Ausgangsdaten.
+- Benutzerpräferenzen.
+- Verfügbare Hardware.
+- Aktive Arbeitsumgebung.
 
-# 4. Kontextbewusste Oberfläche
+Die Benutzerabsicht darf nicht als unumstößliche Tatsache behandelt werden, wenn sie lediglich vermutet wird. NovaOS muss Vorschläge machen können, ohne Entscheidungen zu erzwingen.
 
-NovaOS soll erkennen können, woran der Nutzer gerade arbeitet.
+Eine lokale KI kann die Ermittlung der Benutzerabsicht unterstützen, darf jedoch niemals Voraussetzung für die grundlegende Funktionsfähigkeit des Betriebssystems sein. Die grundlegende Capability-Auflösung muss vollständig offline und ohne KI möglich sein.
 
-Die Oberfläche darf sich dabei dynamisch anpassen, jedoch niemals chaotisch oder unvorhersehbar.
+## 5. Dynamische und dezente Benutzeroberflächen
 
-Grundregel:
+NovaOS darf den Benutzer nicht mit Funktionen überfluten, nur weil diese installiert oder technisch verfügbar sind.
 
-> Relevantes tritt hervor. Unwichtiges tritt zurück. Nichts Wesentliches verschwindet.
+Die Benutzeroberfläche muss dem Prinzip der Progressive Disclosure folgen. Es werden zunächst nur diejenigen Werkzeuge angezeigt, die für die aktuelle Tätigkeit relevant sind. Weitere Funktionen werden bei Bedarf eingeblendet oder über zusätzliche Bereiche und eine gezielte Suche zugänglich gemacht.
 
-Beispiele:
+Dabei gelten folgende Anforderungen:
 
-- aktuell weniger relevante Funktionen können auf etwa 70–80 % Sichtbarkeit reduziert werden,
-- nähert sich der Mauszeiger, werden diese Funktionen weich wieder vollständig sichtbar,
-- Position und Größe von Bedienelementen bleiben stabil,
-- wichtige Funktionen dürfen nicht plötzlich verschwinden oder ihre Position wechseln.
+- Keine überladenen Ribbons.
+- Keine unnötigen Schaltflächen.
+- Keine permanent sichtbaren Spezialfunktionen.
+- Keine unaufgeforderten Wechsel der gesamten Arbeitsumgebung.
+- Keine unnötigen Dialoge.
+- Keine ständig wiederkehrenden Benachrichtigungen.
+- Keine unvorhersehbaren Änderungen grundlegender Bedienelemente.
+- Angeheftete Werkzeuge behalten ihre Position.
+- Selten verwendete Funktionen bleiben erreichbar.
+- Erweiterte Funktionen können bei Bedarf nachgeladen werden.
 
-Die Oberfläche soll den Fokus unterstützen, nicht den Nutzer bevormunden.
+Die Oberfläche soll sich an die Arbeit des Benutzers anpassen, ohne ihre Verlässlichkeit und Wiedererkennbarkeit zu verlieren.
 
----
+Das Liquid-Glass-Design bildet die visuelle Identität von NovaOS (siehe `docs/...Liquid_Glass...`-Spezifikation). Es muss ruhig, hochwertig, leicht, modern und funktional wirken. Visuelle Effekte dürfen niemals die Bedienbarkeit, Lesbarkeit oder Systemleistung unverhältnismäßig beeinträchtigen.
 
-# 5. Unterschied zwischen Relevanz und Disabled
+## 6. Verbindliches Grundprinzip: Benutzerorientierung
 
-NovaOS unterscheidet klar zwischen:
+Der Mensch steht über der technischen Architektur. NovaOS muss technische Komplexität möglichst selbst übernehmen. Der Benutzer soll nicht gezwungen werden, interne Systemstrukturen, Bibliotheksabhängigkeiten, Dateiformatkonvertierungen oder technische Arbeitsabläufe zu verstehen, um alltägliche Aufgaben erledigen zu können.
 
-- **verfügbar, aber momentan weniger relevant**
-- **nicht verfügbar / disabled**
+Experten müssen dennoch jederzeit Zugang zu erweiterten Funktionen und technischen Informationen erhalten.
 
-Weniger relevante Funktionen werden leicht transparenter dargestellt.
+Einfachheit bedeutet nicht, Funktionen zu entfernen. Einfachheit bedeutet, vorhandene Komplexität sinnvoll zu organisieren.
 
-Disabled-Funktionen sollen optisch deutlich anders wirken, beispielsweise durch einen dezenten Blur-Effekt.
+NovaOS denkt für den Benutzer mit, aber niemals über seinen Kopf hinweg.
 
-Transparenz bedeutet in NovaOS:
+## 7. Verbindliches Grundprinzip: Datenhoheit
 
-> geringere aktuelle Relevanz, nicht fehlende Verfügbarkeit.
+Sämtliche Benutzerdaten gehören dem Benutzer. Programme, Capabilities und Solutions dürfen keine künstlichen Abhängigkeiten schaffen, durch welche der Benutzer den Zugriff auf seine eigenen Daten verliert.
 
----
+Es gelten folgende Anforderungen:
 
-# 6. Commandbar
+- Keine verpflichtende Cloud.
+- Kein verpflichtendes Online-Benutzerkonto.
+- Keine künstliche Bindung an NovaOS.
+- Keine unnötigen proprietären Dokumentenformate.
+- Keine unberechtigte Datenübertragung.
+- Keine Vernichtung von Benutzerdaten bei der Deinstallation von Komponenten.
+- Erhalt einer zugänglichen klassischen Datei- und Ordnerstruktur.
+- Kontrollierter Zugriff auf Daten durch Programme und Capabilities.
+- Nachvollziehbare Speicherung und Verarbeitung.
 
-NovaOS erhält eine zentrale Commandbar.
+NovaOS muss mehrere offene Dokumenten- und Austauschstandards unterstützen. Dazu gehören insbesondere OpenDocument-Formate wie ODT, ODS und ODP sowie weitere geeignete Standards für Dokumente, Bilder, Audio, Video, 3D-Modelle und strukturierte Daten. Verbreitete Austauschformate wie DOCX, XLSX und PPTX sollen ebenfalls möglichst umfassend unterstützt werden.
 
-Sie verbindet:
+Der Benutzer soll Daten unkompliziert mit anderen Betriebssystemen austauschen können. Formatkonvertierungen sollen durch Capabilities vermittelt werden. Mögliche Informations- oder Qualitätsverluste müssen verständlich kommuniziert werden.
 
-- Suche
-- Prompt
-- Chat
-- Befehle
-- Aufgabenstellung
-- Navigation
-- Systemaktionen
+Der Benutzer darf niemals Gefangener seiner Software werden – auch nicht Gefangener von NovaOS.
 
-Die Commandbar soll systemweit funktionieren.
+## 8. Verbindliches Grundprinzip: Adaptive Selbstheilung
 
-Beispiele:
+NovaOS soll Fehler nicht lediglich melden, sondern nach Möglichkeit selbstständig beheben. Das Betriebssystem muss zwischen ungefährlichen, reversiblen und kritischen Fehlern unterscheiden.
 
-- „Öffne die Netzwerkeinstellungen.“
-- „Finde die Tabelle von gestern.“
-- „Vergleiche diese Daten.“
-- „Erstelle aus diesen Informationen ein Diagramm.“
-- „Fasse diese Dokumente zusammen.“
-- „Organisiere diese Dateien nach Projekt.“
+Folgende Mechanismen sind vorzusehen:
 
-Die Commandbar ist eine zusätzliche Bedienebene und ersetzt nicht zwangsweise die klassische Bedienung.
+- Automatische sichere Fehlerbehebung.
+- Isolation fehlerhafter Komponenten.
+- Wiederherstellung abgestürzter Capabilities.
+- Schutz ungespeicherter Benutzerarbeit.
+- Transaktionale Systemänderungen.
+- Automatischer Rollback fehlgeschlagener Änderungen.
+- Integritätsprüfungen.
+- Verifizierte Wiederherstellung beschädigter Systemkomponenten.
+- Konsistente Wiederherstellung von Systemzuständen.
+- Verständliche Fehlermeldungen.
+- Abrufbare technische Diagnosedaten.
 
----
+Ungefährliche Fehler sollen möglichst ohne Unterbrechung der Benutzerarbeit behoben werden. Kritische Probleme dürfen niemals verschwiegen werden. Riskante Reparaturen oder irreversible Veränderungen an Benutzerdaten dürfen nicht ohne entsprechende Zustimmung erfolgen.
 
-# 7. Aufgabe statt Anwendung
+Ein Fehler des Systems soll möglichst nicht zum Problem des Benutzers werden.
 
-NovaOS soll langfristig stärker auf Aufgaben als auf Anwendungen ausgerichtet sein.
+## 9. Verbindliches Grundprinzip: Kontrollierte Autonomie
 
-Der Nutzer denkt:
+NovaOS darf eigenständig vorausdenken, vorbereiten, optimieren und sichere Aufgaben übernehmen. Das Betriebssystem muss zwischen vorbereitenden, reversiblen und folgenreichen Handlungen unterscheiden.
 
-> „Ich möchte dieses Ergebnis erreichen.“
+Automatisch zulässig sind insbesondere:
 
-Nicht:
+- Ermittlung kompatibler Capabilities.
+- Vorbereitung von Solutions.
+- Ressourcenoptimierung.
+- Verwaltung temporärer Systemdaten.
+- Sichere Hintergrundwartung.
+- Vorbereitung möglicher Arbeitsabläufe.
+- Kontextbezogene Vorschläge.
 
-> „Welche App muss ich dafür öffnen?“
+Folgenreiche Handlungen benötigen eine entsprechende Benutzerabsicht oder ausdrückliche Berechtigung. Dazu gehören insbesondere:
 
-Programme bleiben weiterhin möglich und wichtig, aber sie sind nicht mehr die einzige Organisationsform von Software.
+- Dauerhafte Veränderung persönlicher Daten.
+- Endgültiges Löschen von Daten.
+- Übertragung persönlicher Daten an Dritte.
+- Erweiterung von Zugriffsrechten.
+- Kritische Systemänderungen.
 
----
+Der Benutzer kann wiederkehrende Aufgaben durch eigene Regeln automatisieren. Diese Regeln müssen einsehbar, veränderbar und widerrufbar sein.
 
-# 8. Fähigkeiten
+NovaOS handelt im Interesse des Benutzers, nicht eigenmächtig an seiner Stelle.
 
-Fähigkeiten sind wiederverwendbare Funktionen des Systems.
+## 10. Verbindliches Grundprinzip: Adaptive Sicherheit
 
-Beispiele:
+Sicherheit muss integraler Bestandteil von NovaOS sein. Sie darf nicht ausschließlich von nachträglich installierter Sicherheitssoftware abhängen.
 
-- Text verarbeiten
-- Bild analysieren
-- OCR
-- Netzwerkzugriff
-- Diagramme erstellen
-- Daten konvertieren
-- Dateien öffnen
-- Inhalte teilen
-- Berechnungen durchführen
+NovaOS muss ein integriertes Schutzsystem besitzen, das möglichst unauffällig im Hintergrund arbeitet. Hierzu gehören:
 
-Fähigkeiten sollen miteinander kombinierbar sein.
+- Integrierter Antivirenschutz.
+- Echtzeitüberwachung.
+- Signaturbasierte Schadsoftwareerkennung.
+- Heuristische Analyse.
+- Verhaltensbasierte Erkennung.
+- Ransomware-Schutz.
+- Netzwerküberwachung.
+- Prozess- und Speicherisolation.
+- Sandbox-Technologien.
+- Integritätsüberwachung.
+- Quarantäne.
+- Verifizierte Systemwiederherstellung.
+- Signierte Systemkomponenten und Updates.
+- Kontrollierte Capability-Berechtigungen.
 
-Sie bilden einen grundlegenden Baustein von NovaOS.
+Das Sicherheitsmodell folgt dem Prinzip der geringstmöglichen Berechtigungen. Programme und Capabilities erhalten ausschließlich diejenigen Rechte, die sie für ihre jeweilige Aufgabe benötigen. Eine Capability darf nicht automatisch sämtliche Berechtigungen einer Solution erben. Berechtigungen sollen aufgabenbezogen, zeitlich begrenzbar und widerrufbar sein.
 
----
+Unbekannte Software darf nicht pauschal als Schadsoftware behandelt werden. Sie muss entsprechend ihres Risikos geprüft, eingeschränkt oder isoliert werden.
 
-# 9. Solutions
+Sicherheitsmaßnahmen müssen ressourcenbewusst arbeiten. Unnötige Wiederholungsprüfungen und übermäßige Hintergrundlast sind zu vermeiden. Kritische Sicherheitsereignisse müssen verständlich kommuniziert werden.
 
-Solutions verbinden:
+Sicherheit soll Freiheit ermöglichen, nicht Freiheit ersetzen.
 
-- Fähigkeiten,
-- Benutzeroberfläche,
-- Logik,
-- Daten,
-- und bei Bedarf Agenten.
+## 11. Verbindliches Grundprinzip: Adaptive Ressourcennutzung
 
-Eine Solution wird für eine bestimmte Aufgabe oder einen Arbeitsablauf zusammengestellt.
+NovaOS muss sowohl auf älterer und leistungsschwacher Hardware als auch auf modernen Hochleistungssystemen effizient arbeiten können. Das Betriebssystem passt sich der Hardware an und verlangt nicht, dass sich die Hardware dem Betriebssystem anpasst.
 
-Sie ist nicht zwangsläufig ein klassisches monolithisches Programm.
+Insbesondere gelten folgende Anforderungen:
 
-Solutions sollen es ermöglichen, Arbeitsabläufe flexibel aus vorhandenen Systemfähigkeiten zusammenzusetzen.
+- Bedarfsgerechtes Laden von Komponenten.
+- Lazy Loading.
+- Demand Paging.
+- Freigebbare Zwischenspeicher.
+- Gemeinsame Nutzung unveränderlicher Speicherbereiche.
+- Zero-Copy-Datenübertragung, sofern technisch sinnvoll.
+- Entladen nicht benötigter Komponenten.
+- Adaptive Grafikqualität.
+- Priorisierung aktiver Benutzerarbeit.
+- Intelligente Hintergrundverarbeitung.
+- Energieeffiziente Verarbeitung.
+- Berücksichtigung von Echtzeitanforderungen.
+- Vermeidung unnötiger Speicherallokationen.
+- Vermeidung redundanter Datenkopien.
 
----
+Eine registrierte Capability darf nicht automatisch vollständig in den Arbeitsspeicher geladen werden. Es muss eine klare Trennung zwischen folgenden Zuständen bestehen:
 
-# 10. Klassische Programme
+```
+Registriert
+    ↓
+Entdeckt
+    ↓
+Als relevant bewertet
+    ↓
+In der Oberfläche verfügbar
+    ↓
+Bei Bedarf geladen
+    ↓
+Aktiv ausgeführt
+    ↓
+Inaktiv oder zwischengespeichert
+    ↓
+Entladen
+```
 
-NovaOS unterstützt weiterhin klassische monolithische Programme.
+Die Sichtbarkeit einer Funktion in der Benutzeroberfläche darf nicht voraussetzen, dass deren vollständige Implementierung bereits geladen wurde. Inaktive Capabilities müssen unter Berücksichtigung ihres Arbeitszustands sicher entladen werden können.
 
-Programme und Solutions existieren nebeneinander.
+Ungenutzter Arbeitsspeicher darf sinnvoll als Cache verwendet werden, sofern dieser bei Bedarf wieder freigegeben werden kann. Ressourcenoptimierungen dürfen weder Benutzerdaten gefährden noch sicherheitskritische Funktionen unzulässig einschränken.
 
-Das Ziel ist nicht, klassische Programme künstlich abzuschaffen.
+Ressourcen sind ein Werkzeug, kein Selbstzweck.
 
-NovaOS soll dem Entwickler und Nutzer die jeweils sinnvollste Form ermöglichen.
+## 12. Registrierung und Komponentenauflösung
 
----
+Die Registrierung von Programmen, Bibliotheken, Capabilities, Solutions und weiteren Systemkomponenten muss die dynamische Arbeitsweise von NovaOS unterstützen. Komponenten sollen sich durch deklarative Manifeste selbst beschreiben.
 
-# 11. Daten statt Dateiformate
+Die Registrierungsarchitektur muss insbesondere folgende Anforderungen erfüllen:
 
-NovaOS soll Daten möglichst nach ihrer Bedeutung verstehen und nicht nur anhand ihres Dateiformats.
+- Schnelle Komponentenauflösung.
+- Typisierte Ein- und Ausgabeschnittstellen.
+- Semantische Capability-Beschreibungen.
+- Versionsverwaltung.
+- ABI-Kompatibilitätsprüfung.
+- Abhängigkeitsauflösung.
+- Parallele Komponenten-Versionen.
+- Signatur- und Integritätsprüfung.
+- Transaktionale Installation und Deinstallation.
+- Wiederherstellbarkeit.
+- Effiziente Abfragen nach Datentypen und Fähigkeiten.
+- Dynamische Erkennung neu installierter Komponenten.
 
-Daten können beispielsweise stammen aus:
+Eine hybride Architektur aus selbstbeschreibenden Komponenten, persistentem Index und dynamischem Resolver ist der bevorzugte Architekturansatz, dessen konkrete Implementierung gesondert spezifiziert werden muss.
 
-- Tabellen
-- Bildern
-- PDFs
-- Webseiten
-- Textdokumenten
-- Datenbanken
-- Sensoren
-- Geräten
-- Netzwerkquellen
-- klassischen Dateien
+Eine vollständige rekursive Durchsuchung sämtlicher Installationsverzeichnisse bei jeder Benutzeraktion ist zu vermeiden.
 
-NovaOS soll diese Daten systemweit miteinander kombinieren können.
+Die Registrierung einer Komponente darf nicht automatisch deren Ausführung oder die Vergabe zusätzlicher Berechtigungen bewirken.
 
----
+## 13. Technologische Unabhängigkeit
 
-# 12. Semantisches Drag & Drop
+NovaOS soll grundsätzlich eigenständig funktionieren. Das Betriebssystem darf für seine Kernfunktionen nicht abhängig sein von:
 
-Drag & Drop soll in NovaOS über das reine Verschieben von Dateien hinausgehen.
+- Cloud-Diensten.
+- Externen KI-Anbietern.
+- Online-Konten.
+- Permanenter Internetverbindung.
+- Externen Lizenzservern.
+- Einzelnen proprietären Softwareanbietern.
 
-NovaOS soll möglichst erkennen, **was** gezogen wird und **wofür** es am Ziel verwendet werden kann.
+Netzwerkdienste, Cloud-Integrationen und KI-Funktionen können optional angeboten werden, sofern der Benutzer diese bewusst verwenden möchte. Die grundlegenden Systemfunktionen müssen auch ohne diese Dienste verfügbar bleiben.
 
-Beispiel:
+Deterministische und reproduzierbare Verarbeitung ist insbesondere für Systemfunktionen, Capability-Auflösung und gespeicherte Arbeitsabläufe sicherzustellen.
 
-1. In einer Tabelle befinden sich Daten über Sonnenstunden.
-2. In einem Bild befindet sich eine Tabelle mit CO₂-Werten.
-3. Der Nutzer markiert die CO₂-Tabelle im Bild.
-4. Er zieht den markierten Bereich auf die Tabelle mit den Sonnenstunden.
-5. NovaOS erkennt die Tabelle im Bild.
-6. OCR extrahiert die Werte.
-7. NovaOS erkennt eine gemeinsame Zeit- oder Datumsachse.
-8. Die Daten werden passend zugeordnet.
-9. NovaOS bietet eine gemeinsame Darstellung oder ein Diagramm an.
+## 14. Verhältnis zur bestehenden NovaOS-Architektur
 
-Der Nutzer arbeitet dabei nicht mit Dateiformaten, sondern mit Bedeutung.
+Die bereits entwickelte und spezifizierte technische Architektur bildet das Fundament dieser Vision. Dazu gehören insbesondere:
 
-Das Ziel lautet:
+- Nova Kernel.
+- Bootloader und Bootmanager.
+- NEF 1.0.
+- NovaLang.
+- NovaLang Toolchain.
+- Nova Standardbibliothek.
+- Nova Framework.
+- NovaFS und VFS.
+- System ABI.
+- Speicherverwaltung.
+- Prozessverwaltung.
+- Treiberarchitektur.
+- Audioarchitektur.
+- Grafiksubsystem.
+- Compositor.
+- Desktop-Shell.
+- Kompatibilitätsarchitektur.
+- Sicherheits- und Recovery-Systeme.
 
-> Informationen sollen systemweit miteinander interagieren können.
+Diese Komponenten sind kein Selbstzweck. Sie dienen dazu, die objektorientierte, absichtsorientierte und Capability-basierte Arbeitsweise von NovaOS zu ermöglichen.
 
----
+Vorhandene Architekturentscheidungen und funktionierende Implementierungen müssen berücksichtigt werden. Bestehende Komponenten dürfen nicht ohne technischen Grund ersetzt werden. Wenn vorhandene Implementierungen den Grundprinzipien widersprechen, müssen diese Konflikte dokumentiert und durch nachvollziehbare Architekturänderungen behoben werden.
 
-# 13. Automatische Konvertierung
+## 15. Verbindliche Entwicklungsrichtlinien
 
-Wenn es zum Kontext passt, darf NovaOS Daten automatisch in eine passende Form überführen.
+Jeder Entwickler und jeder automatisierte Entwicklungsagent muss vor der Implementierung einer neuen Funktion prüfen, ob diese mit der Vision von NovaOS vereinbar ist.
 
-Beispiele:
+Es gelten folgende Regeln:
 
-- Bild → erkannte Tabelle
-- Text → strukturierte Daten
-- CSV → Diagrammdaten
-- Einheit A → Einheit B
-- Datumsformat A → Datumsformat B
-- Dokumentinhalt → extrahierte Informationen
+1. Keine Implementierung ausschließlich um ihrer technischen Existenz willen.
+2. Keine unnötige Komplexität für den Benutzer.
+3. Keine unnötige Ressourcenbelastung.
+4. Keine künstliche Abhängigkeit zwischen Komponenten.
+5. Keine unnötige Duplizierung vorhandener Funktionen.
+6. Keine versteckten Einschränkungen der Benutzerfreiheit.
+7. Keine verpflichtende Cloud oder KI für Kernfunktionen.
+8. Keine Dummy-Implementierungen, die als funktionsfähig ausgegeben werden.
+9. Keine vorgetäuschten Testergebnisse.
+10. Keine Verschleierung technischer Einschränkungen.
+11. Keine unbegründete Abweichung von bestehenden Architekturentscheidungen.
+12. Keine Sicherheitsmechanismen, die lediglich eine Schutzwirkung vortäuschen.
+13. Keine unnötige Fragmentierung der Benutzererfahrung.
+14. Keine vorschnelle Einführung klassischer Programme, wenn eine Solution sinnvoller ist.
+15. Keine vollständige Initialisierung von Komponenten, die aktuell nicht benötigt werden.
 
-Automatische Umwandlungen müssen nachvollziehbar sein.
+Neue Funktionen müssen nach Möglichkeit modular, wiederverwendbar, testbar, sicher und ressourcenschonend implementiert werden. Technische Entscheidungen müssen anhand nachvollziehbarer Kriterien getroffen werden. Behauptete Leistungsverbesserungen, Sicherheitsmechanismen und funktionale Eigenschaften müssen durch geeignete Tests, Messungen oder überprüfbare Nachweise bestätigt werden.
 
-Wichtige Änderungen sollen möglichst:
+## 16. Bewertung jeder Architekturentscheidung
 
-- sichtbar,
-- kontrollierbar,
-- bestätigbar,
-- und rückgängig machbar
+Vor jeder wesentlichen Architekturentscheidung sind folgende Fragen zu beantworten:
 
-sein.
+- Erleichtert diese Entscheidung dem Benutzer seine Arbeit?
+- Nimmt sie dem Benutzer unnötige technische Komplexität ab?
+- Bleibt der Benutzer vollständig Herr seiner Entscheidungen?
+- Ist die Funktion als Capability wiederverwendbar?
+- Kann sie sinnvoll in unterschiedliche Solutions integriert werden?
+- Werden ausschließlich benötigte Ressourcen beansprucht?
+- Bleiben die Benutzerdaten unter der Kontrolle des Benutzers?
+- Funktioniert die Lösung unabhängig von verpflichtenden Online-Diensten?
+- Ist das Verhalten sicher, nachvollziehbar und vorhersehbar?
+- Kann die Funktion bei Fehlern kontrolliert wiederhergestellt werden?
+- Bleibt die Benutzeroberfläche ruhig und verständlich?
+- Ist die Lösung langfristig wartbar und erweiterbar?
 
----
+Wenn eine Architekturentscheidung diesen Grundsätzen widerspricht, muss sie überprüft und gegebenenfalls überarbeitet werden.
 
-# 14. Systemweites Kontextverständnis
+## 17. Weiterentwicklung der Grundprinzipien
 
-NovaOS soll langfristig Daten- und Arbeitszusammenhänge systemweit erkennen.
+Dieses Dokument definiert die verbindliche Entwicklungsrichtung von NovaOS. Weitere Grundprinzipien können ergänzt und konkretisiert werden.
 
-Das Konzept darf nicht auf den Browser oder einzelne Programme beschränkt sein.
+Noch nicht abschließend festgelegte Bereiche, insbesondere Individualisierung, Kontinuität, Transparenz, Barrierefreiheit, digitale Ruhe und langfristige Systemweiterentwicklung, müssen im Einklang mit der bestehenden Vision spezifiziert werden.
 
-Die gleiche Interaktionslogik soll grundsätzlich zwischen unterschiedlichen Quellen funktionieren.
+Vorschläge dürfen nicht ohne entsprechende Entscheidung als bereits verbindlich festgelegte Architektur ausgegeben werden.
 
-Das Betriebssystem selbst soll verstehen können:
+## 18. Auftrag an Entwickler und Entwicklungsagenten
 
-- welche Daten vorliegen,
-- wie sie zusammenhängen könnten,
-- welche Fähigkeiten darauf anwendbar sind,
-- und welches Ergebnis der Nutzer wahrscheinlich erreichen möchte.
+Behandle dieses Dokument als übergeordnete Entwicklungsrichtlinie für NovaOS. Analysiere bei zukünftigen Entwicklungsaufgaben zunächst die vorhandene Projektstruktur, Architektur, Implementierungen und Dokumentation. Berücksichtige bestehende Entscheidungen. Erkenne Abweichungen von der Vision und dokumentiere diese nachvollziehbar.
 
----
+Entwickle keine isolierten Funktionen, ohne deren Bedeutung für das Gesamtsystem zu berücksichtigen. Die technische Architektur muss der Vision dienen, nicht umgekehrt.
 
-# 15. Agenten
+Das langfristige Ziel besteht nicht darin, lediglich ein bootfähiges Betriebssystem mit einer modernen Benutzeroberfläche zu entwickeln. Das Ziel ist ein Betriebssystem, das eine grundlegend andere, menschlichere und effizientere Form der Computerbenutzung ermöglicht.
 
-Agenten dürfen den Nutzer bei Aufgaben unterstützen.
+## Das Selbstverständnis von NovaOS
 
-Sie sollen jedoch nicht unkontrolliert handeln.
+Liquid Glass ist das Gesicht von NovaOS.
+Der Kernel ist sein Fundament.
+NovaLang ist seine Sprache.
+Capabilities sind seine Fähigkeiten.
+Solutions sind seine Arbeitsweise.
+Die Benutzerabsicht ist sein Antrieb.
+Sicherheit ist sein Schutz.
+Effizienz ist seine Verantwortung.
+Der Mensch ist sein Mittelpunkt.
 
-Grundprinzip:
-
-> KI darf planen und verstehen. Die Ausführung bleibt kontrolliert.
-
-Agenten verwenden dieselben kontrollierten Systemfähigkeiten wie andere Teile von NovaOS.
-
-Sie erhalten keine versteckten unbegrenzten Rechte.
-
----
-
-# 16. KI ist optional
-
-NovaOS darf nicht vollständig von KI abhängig sein.
-
-Zentrale Funktionen müssen auch ohne KI funktionieren.
-
-Wenn KI verfügbar ist, kann sie:
-
-- Kontext besser verstehen,
-- Aufgaben interpretieren,
-- Vorschläge machen,
-- Arbeitsabläufe planen,
-- Benutzeroberflächen unterstützen,
-- Datenbeziehungen erkennen.
-
-Der grundlegende Systembetrieb bleibt deterministisch möglich.
-
----
-
-# 17. Generative und dynamische Benutzeroberflächen
-
-NovaOS darf Benutzeroberflächen abhängig von Aufgabe und Kontext erzeugen oder anpassen.
-
-Dabei gelten feste Regeln:
-
-- bestehende Bedienlogik darf nicht chaotisch wechseln,
-- wichtige Bedienelemente behalten stabile Positionen,
-- dynamische Änderungen erfolgen ruhig und nachvollziehbar,
-- größere Änderungen benötigen gegebenenfalls Bestätigung,
-- der Nutzer behält jederzeit die Kontrolle.
-
-Die intelligente Oberfläche soll sich um eine stabile Grundoberfläche herum entwickeln.
-
----
-
-# 18. Sicherheit und Berechtigungen
-
-NovaOS verwendet ein Capability-orientiertes Sicherheitsmodell.
-
-Programme, Solutions, Skripte und Agenten erhalten nur die Fähigkeiten, die sie tatsächlich benötigen.
-
-Berechtigungen sollen:
-
-- nachvollziehbar,
-- fein abgestuft,
-- kontrollierbar,
-- persistent,
-- und sicher gebunden
-
-sein.
-
-Sicherheit ist ein Grundbestandteil der Architektur und kein nachträgliches Zusatzmodul.
-
----
-
-# 19. Self-Healing und Zuverlässigkeit
-
-NovaOS soll Fehler möglichst erkennen und sinnvoll darauf reagieren.
-
-Langfristige Ziele sind unter anderem:
-
-- Integritätsprüfung
-- Recovery
-- Self-Healing
-- Rollback
-- Diagnose
-- nachvollziehbare Fehlerberichte
-- robuste Systemzustände
-
-Das System soll Fehler nicht nur anzeigen, sondern möglichst bei der Wiederherstellung unterstützen.
-
----
-
-# 20. Designphilosophie
-
-NovaOS soll eine eigene visuelle Identität besitzen.
-
-Die Oberfläche darf modern, futuristisch und glasartig wirken, soll aber nicht kühl oder überladen sein.
-
-Wichtige Eigenschaften:
-
-- ruhige Animationen
-- klare Hierarchie
-- hochwertige Typografie
-- großzügige Abstände
-- dezente Transparenz
-- Glas-/Acrylic-Effekte
-- weiche Übergänge
-- wenig visuelles Rauschen
-- klare Zustände
-- konsistente Interaktionen
-
-Die Designsprache soll langfristig stabil bleiben und nicht jedem kurzfristigen Trend folgen.
-
----
-
-# 21. Experimentelle Funktionen
-
-NovaOS darf bewusst experimentelle Bedienkonzepte enthalten.
-
-Diese sollen jedoch:
-
-- einen echten Nutzen haben,
-- testbar sein,
-- bestehende Bedienung nicht unnötig zerstören,
-- und bei Erfolg später zu festen NovaOS-Standards werden können.
-
-NovaOS soll neue Wege ausprobieren, ohne Bewährtes grundlos zu verwerfen.
-
----
-
-# 22. Entwicklungsprinzip
-
-NovaOS ist als langfristiges Lebenswerk gedacht.
-
-Neue Ideen dürfen gesammelt und später umgesetzt werden.
-
-Wichtig ist jedoch:
-
-- Kernbereiche nicht ständig ohne zwingenden Grund neu erfinden,
-- notwendige Architekturarbeit sauber abschließen,
-- stabile Grundlagen schaffen,
-- neue Ideen schrittweise darauf aufbauen,
-- langfristige Konsistenz vor kurzfristige Effekte stellen.
-
----
-
-# 23. Leitfragen für neue Funktionen
-
-Jede größere neue Idee sollte mindestens folgende Fragen beantworten:
-
-1. Unterstützt sie Aufgabe, Kontext oder Daten?
-2. Vereinfacht sie den Arbeitsablauf des Nutzers?
-3. Passt sie zur ruhigen NovaOS-Bedienphilosophie?
-4. Kann sie mit vorhandenen Fähigkeiten kombiniert werden?
-5. Bleibt der Nutzer in Kontrolle?
-6. Ist sie systemweit sinnvoll oder nur ein isoliertes Feature?
-7. Muss dafür wirklich eine bestehende Grundlage geändert werden?
-8. Kann sie später zu einem allgemeinen NovaOS-Prinzip werden?
-
----
-
-# 24. Langfristiges Ziel
-
-NovaOS soll nicht nur ein anderes Betriebssystem sein.
-
-Es soll langfristig eine andere Art schaffen, mit Computern zu arbeiten.
-
-Der Nutzer soll sich weniger mit:
-
-- Programmen,
-- Dateiformaten,
-- Konvertierungen,
-- technischen Grenzen,
-- und ständigen App-Wechseln
-
-beschäftigen müssen.
-
-Stattdessen soll er mit:
-
-- Aufgaben,
-- Informationen,
-- Daten,
-- Zusammenhängen,
-- und Ergebnissen
-
-arbeiten.
-
-Die langfristige Vision lautet:
-
-> NovaOS versteht nicht nur Programme und Dateien, sondern den Zusammenhang zwischen Aufgabe, Kontext und Daten und hilft dem Nutzer aktiv dabei, daraus ein Ergebnis zu erzeugen.
+> NovaOS – Das Betriebssystem, das mitdenkt, ohne zu bevormunden.
+> NovaOS soll helfen, nicht erschlagen.

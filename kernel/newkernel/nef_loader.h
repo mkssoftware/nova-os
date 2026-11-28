@@ -11,17 +11,35 @@
    claim_dynamic_user_slot, dieselbe Infrastruktur wie ushell_process.c)
    und kontrollierter Rueckgabewert bei jedem Fehlerpfad.
 
-   Dynamisches Linken (Phase 5, Minimalversion - siehe nef.h fuer das
-   vollstaendige IMPORTS/EXPORTS/MANIFEST-Format): EIN Executable kann
-   EINE Bibliotheksdatei (NEF_FLAG_DYNAMIC_LIBRARY) per Ordinal-
-   Aufloesung importieren - die Bibliothek wird privat in denselben
-   Adressraum nachgemappt, ihre EXPORTS-Tabelle wird gegen die IMPORTS-
-   Tabelle des Executables aufgeloest, die Zieladressen werden direkt in
-   die bereits gemappten Speicherseiten des Executables geschrieben
-   (IAT-Patching). KEIN Namens-basiertes Symbol-Lookup, KEINE transitiven
-   Importe (eine Bibliothek mit eigenen Importen wird abgelehnt), KEIN
-   echtes Seiten-Teilen zwischen mehreren Prozessen, die dieselbe
-   Bibliothek importieren (jeder bekommt seine eigene physische Kopie).
+   Dynamisches Linken (Phase 5 Minimalversion -> Phase 6 Mehrfach-
+   Bibliotheken/Transitivitaet/echtes Seiten-Teilen, 2026-11-28, Auftrag
+   "NovaLang Standard Library" Baustein 1 - siehe nef.h fuer das
+   vollstaendige IMPORTS/EXPORTS/MANIFEST-Format): ein Executable (oder
+   eine Bibliothek) kann MEHRERE Bibliotheken importieren (MANIFEST =
+   ein oder mehrere NEF_LIBRARY_PATH_MAX-Byte-Pfade, bis zu
+   NEF_LOADER_MAX_IMPORTED_LIBRARIES), und eine importierte Bibliothek
+   kann selbst wieder Bibliotheken importieren (Transitivitaet, bis zu
+   NEF_LOADER_MAX_IMPORT_DEPTH Ebenen tief, mit Zyklenerkennung ueber
+   den aktuellen Abstiegspfad - gleiches Visited-Pfad-Muster wie
+   capreg_resolve_chain()). Ordinal-Aufloesung bleibt wie bisher
+   positions-basiert, aber jetzt ueber den FLACHEN, nach MANIFEST-
+   Reihenfolge aufsummierten Export-Ordinalraum der direkt importierten
+   Bibliotheken EINES Moduls (kein Namens-basiertes Symbol-Lookup).
+
+   Echtes Seiten-Teilen: eine Bibliotheks-Section mit NEF_SEC_FLAG_SHARED
+   (dieses Bit war im Format bereits seit Phase 5 fuer genau diesen Zweck
+   reserviert, siehe nef.h - KEINE Formaterweiterung) wird NUR EINMAL
+   physisch alloziert und von jedem weiteren Prozess, der dieselbe
+   Bibliotheksdatei importiert, als DIESELBE physische Seite
+   nachgemappt (refgezaehlter, boot-lebenslanger Cache
+   g_shared_libraries[] in nef_loader.c - kein Eviction innerhalb eines
+   Boots, die Lebensdauer ist ohnehin durch den Neustart begrenzt).
+   Sections OHNE NEF_SEC_FLAG_SHARED (Konvention: schreibbare DATA/BSS,
+   also der private, nicht teilbare globale Zustand einer Bibliothek)
+   bekommen weiterhin JEDEN import eine frische private Kopie - eine
+   Bibliothek mit eigenen, bereits aufgeloesten Importen (Transitivitaet)
+   bekommt ihre IAT-Patches bei JEDER neuen privaten Kopie erneut
+   angewendet (die Patches selbst sind im Cache-Eintrag hinterlegt).
 
    Bewusste Scope-Grenze dieser Phase (ehrlich, keine vorgetaeuschte
    Unterstuetzung - siehe Masterauftrag "keine Dummy-Implementierungen"):
@@ -33,6 +51,10 @@
    kein echter Bedarf; TLS braucht zusaetzlich ein Segment-Register-Setup
    (GS-Basis pro Thread), das dieser Kernel noch nicht hat. Beides bleibt
    einer spaeteren Phase vorbehalten, statt hier erfunden zu werden.
+   Namens-basiertes Symbol-Lookup und automatische Pfad-Auffindung
+   (statt eines im MANIFEST fest eingetragenen absoluten Pfads) bleiben
+   ebenfalls spaeteren Bausteinen des Standard-Library-Auftrags
+   vorbehalten.
 
    Architektur-Grenze (wie bei nef.c/ushell_process.c dokumentiert):
    NEF_SEC_FLAG_EXEC steuert NUR, ob nef_validate_section() eine Section
@@ -68,6 +90,18 @@
    Prozess anlegt - eine Seite, wie bei ushell_process.c's Prozessen. */
 #define NEF_LOADER_STACK_BYTES 4096u
 
+/* Mehrfach-Import/Transitivitaet/Seiten-Teilen (2026-11-28, siehe
+   Dateikopf) - alle Obergrenzen bewusst klein (wie NEF_LOADER_MAX_PAGES
+   etc.): dieser Kernel hat einen knappen Bootstrap-PMM-Pool, keine
+   dieser Grenzen soll "zur Sicherheit" grosszuegig gewaehlt werden. */
+#define NEF_LOADER_MAX_IMPORTED_LIBRARIES 4u   /* MANIFEST-Eintraege PRO Modul */
+#define NEF_LOADER_MAX_IMPORT_DEPTH       4u   /* max. Transitivitaets-Tiefe */
+#define NEF_LOADER_MAX_SHARED_CACHE       8u   /* boot-lebenslange Cache-Kapazitaet */
+#define NEF_LOADER_MAX_SHARED_PAGES       16u  /* NEF_SEC_FLAG_SHARED-Seiten PRO Bibliothek */
+#define NEF_LOADER_MAX_EXPORTS            16u  /* Export-Eintraege PRO Bibliothek */
+#define NEF_LOADER_MAX_IMPORTS            16u  /* Import-Eintraege PRO Modul */
+#define NEF_LOADER_MAX_PRIVATE_SECTIONS   8u   /* nicht-geteilte Sections PRO Bibliothek */
+
 #define NEF_LOAD_OK                       0
 #define NEF_LOAD_ERR_OPEN                (-1)  /* vfsapi_lookup fehlgeschlagen */
 #define NEF_LOAD_ERR_QUERY                (-2)  /* vfsapi_query fehlgeschlagen */
@@ -100,6 +134,14 @@
 #define NEF_LOAD_ERR_IMPORT_UNRESOLVED    (-29) /* Ordinal >= Export-Anzahl der Bibliothek */
 #define NEF_LOAD_ERR_LIBRARY_OVERLAP      (-30) /* Bibliotheks-Sections ueberlappen Executable-Sections im Adressraum */
 #define NEF_LOAD_ERR_IAT_PATCH            (-31) /* iat_vaddr liegt nicht in einer gemappten, zusammenhaengenden Seite */
+#define NEF_LOAD_ERR_LIBRARY_CYCLE        (-32) /* Bibliothek importiert sich selbst, direkt oder transitiv */
+#define NEF_LOAD_ERR_TOO_MANY_LIBRARIES   (-33) /* MANIFEST-Eintraege > NEF_LOADER_MAX_IMPORTED_LIBRARIES */
+#define NEF_LOAD_ERR_IMPORT_DEPTH         (-34) /* Importkette tiefer als NEF_LOADER_MAX_IMPORT_DEPTH */
+#define NEF_LOAD_ERR_TOO_MANY_EXPORTS     (-35) /* Bibliothek exportiert mehr als NEF_LOADER_MAX_EXPORTS */
+#define NEF_LOAD_ERR_TOO_MANY_IMPORTS     (-36) /* Modul importiert mehr als NEF_LOADER_MAX_IMPORTS Eintraege */
+#define NEF_LOAD_ERR_TOO_MANY_SHARED_LIBS (-37) /* g_shared_libraries[]-Cache voll (NEF_LOADER_MAX_SHARED_CACHE) */
+#define NEF_LOAD_ERR_LIBRARY_SECTIONS     (-38) /* Bibliothek hat mehr nicht-geteilte Sections als NEF_LOADER_MAX_PRIVATE_SECTIONS, oder mehr geteilte Seiten als NEF_LOADER_MAX_SHARED_PAGES */
+#define NEF_LOAD_ERR_LIBRARY_UNSIGNED     (-39) /* per blossem Namen aufgeloeste Bibliothek hat NEF_FLAG_SIGNED nicht gesetzt (Phase 5 Signaturpflicht, siehe expand_library_path()) */
 
 /* CAPABILITIES-Section (Phase 5, Masterauftrag Abschnitt 8): genau 4
    Byte (vaddr=0, reine Metadaten) - eine little-endian uint32_t-
@@ -136,6 +178,15 @@ typedef struct {
                                    virtuelle Adresse in zwei verschiedenen
                                    ECHTEN Prozess-Adressraeumen zu
                                    vergleichen, statt sie zu erraten. */
+    /* Jeder Index in g_shared_libraries[] (nef_loader.c), auf den DIESER
+       Prozess waehrend nef_load_and_spawn() eine Referenz genommen hat
+       (direkt importiert ODER transitiv ueber eine andere Bibliothek
+       erreicht) - EIN Eintrag pro distinkter Bibliothek, NICHT pro
+       Seite. nef_unload() dekrementiert jeden genau einmal und gibt die
+       zugehoerigen geteilten Seiten nur frei, wenn dadurch refcount auf 0
+       faellt (siehe nef_loader.h Dateikopf). */
+    uint32_t shared_cache_slots[NEF_LOADER_MAX_SHARED_CACHE];
+    uint32_t shared_cache_count;
 } nef_process_t;
 
 /* Laedt die NEF-Datei unter path (path_len Byte, KEIN Nullterminator)
@@ -180,6 +231,39 @@ void nef_unload(nef_process_t *proc);
    laeuft laut kmain.c VOR ushell_process_initialize(), das ohnehin
    schon knapp am Bootstrap-PMM-Limit liegt, siehe project_pmm_capacity_
    increase.md). 0 = Erfolg. */
+/* Automatisches Bibliotheks-Auffinden (2026-11-28, "NovaLang Standard
+   Library"-Auftrag Phase 2, siehe nef_loader.c expand_library_path()):
+   ein MANIFEST-Eintrag OHNE fuehrendes '/' wird vom Loader NICHT als
+   ungueltig abgelehnt, sondern automatisch zu
+   NEF_LOADER_STDLIB_DIR + "/" + Eintrag (+ ".nlm" falls die Endung
+   fehlt) erweitert - der Entwickler eines NovaLang-Programms muss also
+   fuer eine Standardbibliothek keinen absoluten Pfad mehr angeben,
+   sondern nur ihren Namen (z.B. "Math" statt "/System/Libraries/
+   NovaLang/Math.nlm"). Ein Eintrag MIT fuehrendem '/' bleibt weiterhin
+   als expliziter absoluter Pfad moeglich (z.B. fuer Testbibliotheken
+   ausserhalb des Standard-Verzeichnisses) - beide Formen sind gueltig. */
+#define NEF_LOADER_STDLIB_DIR "/System/Libraries/NovaLang"
+
+/* Legt /System, /System/Libraries, /System/Libraries/NovaLang auf
+   NovaFS an, FALLS NOCH NICHT VORHANDEN (idempotent - ein bereits
+   existierendes Verzeichnis, z.B. aus einem fruehen Boot, wird nicht
+   neu angelegt oder geleert). MUSS vor dem ersten Laden einer
+   Standardbibliothek per Namen aufgerufen werden (sonst schlaegt die
+   automatische Pfad-Aufloesung mit NEF_LOAD_ERR_LIBRARY_OPEN fehl, weil
+   das Zielverzeichnis fehlt). 0 = Erfolg (Verzeichnis existiert
+   danach garantiert), -1 bei einem echten NovaFS-Fehler. */
+int nef_loader_ensure_stdlib_directory(void);
+
 int nef_loader_self_test(void);
+
+/* Echter Rundweg-Beweis fuer das automatische Bibliotheks-Auffinden
+   (siehe NEF_LOADER_STDLIB_DIR/nef_loader_ensure_stdlib_directory()
+   oben): installiert eine echte Testbibliothek unter dem ECHTEN
+   Standardverzeichnis, baut ein Executable, dessen MANIFEST-Eintrag
+   NUR der blosse Name ist (kein Pfad, keine Endung), und prueft, dass
+   es trotzdem laedt. Ruft nef_loader_ensure_stdlib_directory() selbst
+   auf (idempotent) - unabhaengig lauffaehig von der Boot-Reihenfolge in
+   kmain.c. 0 = Erfolg. */
+int nef_loader_self_test_stdlib_discovery(void);
 
 #endif

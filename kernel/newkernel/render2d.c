@@ -2,6 +2,7 @@
    Scope). */
 #include "render2d.h"
 #include "font.h"
+#include "capreg.h"
 
 void render2d_init_surface(render2d_surface_t *surf, uint32_t *pixels,
                             uint32_t width, uint32_t height, uint32_t stride) {
@@ -56,9 +57,22 @@ void render2d_draw_rect_outline(render2d_surface_t *surf, uint32_t x, uint32_t y
     render2d_draw_vline(surf, x + w - 1u, y, h, rgb);
 }
 
+/* Capability-Registry-Anbindung (2026-11-27, siehe capreg.h) - echter
+   Laufzeit-Zustandsuebergang REGISTERED/CACHED->ACTIVE->CACHED fuer die
+   Dauer dieses Aufrufs. ID wird einmalig per Namen nachgeschlagen und
+   zwischengespeichert (0 = "noch nicht registriert", z.B. waehrend des
+   fruehen Bootsplash-Blits vor capreg_register_builtins() - dann sind
+   beide Aufrufe non-fatal No-Ops, siehe capreg.c-Dateikopf). */
+static uint32_t g_render2d_blit_cap_id = 0;
+
 void render2d_blit(render2d_surface_t *dst, uint32_t dst_x, uint32_t dst_y,
                     const render2d_surface_t *src, uint32_t src_x, uint32_t src_y,
                     uint32_t w, uint32_t h) {
+    if (g_render2d_blit_cap_id == 0) {
+        capreg_find_by_name("PixelBuffer-Anzeige", &g_render2d_blit_cap_id);
+    }
+    if (g_render2d_blit_cap_id != 0) capreg_mark_active(g_render2d_blit_cap_id);
+
     for (uint32_t row = 0; row < h; ++row) {
         for (uint32_t col = 0; col < w; ++col) {
             uint32_t sx = src_x + col;
@@ -68,6 +82,8 @@ void render2d_blit(render2d_surface_t *dst, uint32_t dst_x, uint32_t dst_y,
                          render2d_get(src, sx, sy));
         }
     }
+
+    if (g_render2d_blit_cap_id != 0) capreg_mark_idle(g_render2d_blit_cap_id);
 }
 
 /* Zeichnet ein einzelnes 8x16-Bitmap-Glyph (siehe font.h: 16 Bytes, ein

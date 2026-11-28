@@ -1,0 +1,24 @@
+' MathBasicUser.nova - Nova Standard Library Testprogramm: beweist den
+' vollen realen Rundweg (Quelle -> Compile -> Bibliothekspaket ->
+' Installation unter /System/libary/standart/ -> Aufloesung) fuer die
+' ERSTE echte Funktionsgruppe des NEUEN "Nova Standard Library"-Auftrags
+' (siehe ../src/Math/Basic.nova und project_nova_stdlib_mandate.md -
+' BEWUSST GETRENNT vom frueheren MathUser.nova/Math.nova unter
+' /System/Libraries/NovaLang).
+'
+' Importiert "Basic" per EXPLIZITEM ABSOLUTEM Pfad ueber NEF IMPORTS/
+' MANIFEST (NICHT per blossem Namen - das automatische Auffinden
+' (nef_loader.h NEF_LOADER_STDLIB_DIR) zeigt weiterhin NUR auf
+' /System/Libraries/NovaLang; die Erweiterung auf den neuen, tief
+' verschachtelten Pfad ist ein eigener, spaeterer Baustein, siehe
+' project_nova_stdlib_mandate.md). Die IMPORTS/MANIFEST/DATA(IAT)-
+' Sections werden NACH diesem Compile per `nef link` manuell angehaengt
+' (siehe scripts/build-nova-stdlib-test.ps1), exakt dieselbe Technik wie
+' beim frueheren MathUser.nef. Main selbst tut nichts - die eigentliche
+' Pruefung (stimmen die aufgeloesten IAT-Werte mit den echten Abs/Min/
+' Max-Adressen aus Basic.nlm ueberein) passiert im Kernel-Selbsttest.
+Module MathBasicUser
+    Function Main() As Int32
+        Return 0
+    End Function
+End Module

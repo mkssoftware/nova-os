@@ -91,6 +91,10 @@ int input_self_test(void);
    Ring (siehe input_dropped_count fuer die Diagnose-Zaehlung). */
 void input_push_event(const input_event_t *evt);
 uint32_t input_dropped_count(void);
+/* Ticks seit dem letzten echten Tastatur-/Mausereignis (siehe input.c) -
+   genutzt von Nova Background Diagnostics (nbd.h), um bei aktiver
+   Benutzereingabe zurueckzustehen. */
+uint32_t input_idle_ticks(void);
 
 /* 0 = Erfolg (*out gesetzt), -1 = Ring leer. Fuer den Input-Thread
    (siehe input_thread_body), aber auch direkt fuer Selbsttests nutzbar. */

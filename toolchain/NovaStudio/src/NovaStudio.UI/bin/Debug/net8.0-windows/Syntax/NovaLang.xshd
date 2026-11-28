@@ -4,7 +4,13 @@
   und parser.c). Deckt NUR tatsaechlich vom Compiler erkannte Schluesselwoerter
   und Builtins ab:
   - echte reservierte Woerter (TOK_KW_* in lexer.h): Module, End, Function,
-    As, Return, Dim, If, Then, Else, While
+    As, Return, Dim, If, Then, Else, While, Namespace, Public, Private,
+    Const (v0.17, siehe NOVALANG_SPEC_v0.17.md), Structure (v0.18, NUR in
+    "--ref"-Referenzdateien, siehe NOVALANG_SPEC_v0.18.md), Throw, New
+    (v0.19, siehe NOVALANG_SPEC_v0.19.md), Double als Const-Typ (v0.20,
+    siehe NOVALANG_SPEC_v0.20.md - KEIN Laufzeittyp, nur fuer
+    'Const ... As Double'), Try, Catch (v0.21, siehe
+    NOVALANG_SPEC_v0.21.md)
   - kontextuelle Typnamen (is_ident()-Pruefungen in parser.c, lexikalisch
     normale Identifier, hier nur zur Lesbarkeit eingefaerbt): String,
     Integer, Buffer
@@ -48,12 +54,22 @@
       <Word>Then</Word>
       <Word>Else</Word>
       <Word>While</Word>
+      <Word>Namespace</Word>
+      <Word>Public</Word>
+      <Word>Private</Word>
+      <Word>Const</Word>
+      <Word>Structure</Word>
+      <Word>Throw</Word>
+      <Word>New</Word>
+      <Word>Try</Word>
+      <Word>Catch</Word>
     </Keywords>
 
     <Keywords color="TypeName">
       <Word>String</Word>
       <Word>Integer</Word>
       <Word>Buffer</Word>
+      <Word>Double</Word>
     </Keywords>
 
     <Keywords color="Builtin">

@@ -34,6 +34,16 @@
 ' getestet (deterministischer Unit-Test einer reinen Function - echte
 ' Boot-Verifikation des Codes, nicht simuliertes Hardware-Verhalten).
 '
+' v0.17-ERGAENZUNG (ebenfalls im selben Programm, siehe syscall.h
+' SYSCALL_CORE_CAPABILITY_REGISTER / kernel/newkernel/capreg.h): echter
+' Ring-3-Aufruf des neuen Capability-Registry-Syscalls, gleiches
+' Struct-Bau-Muster wie beim v0.5-VFS-Test (PokeInt/PokeString in einen
+' Buffer im validierten Syscall-Pointer-Fenster, dann AddressOf() als
+' Zeiger uebergeben). Beweist den vollen Weg Ring 3 -> syscall_dispatch()
+' -> capreg_register_process() -> LOADED-Zustand MIT echtem
+' Prozess-Eigentuemer (dieser Prozess selbst), nicht nur den
+' kernelinternen Funktionsaufruf wie im capreg-Selbsttest.
+'
 ' v0.12-ERGAENZUNG (ebenfalls im selben Programm, siehe
 ' NOVALANG_SPEC_v0.12.md): die eigentliche REPL-Eingabezeilen-Logik -
 ' Zeichen anhaengen, Backspace (Laenge dekrementieren, "lazy delete"
@@ -179,6 +189,144 @@ Module HelloSyscall
         Console.WriteBuffer(line, lineLen)
         Console.WriteLine("")
         Console.WriteLine("repl line echoed above")
+
+        Dim namebuf As Buffer(24)
+        Dim capargs As Buffer(24)
+        Dim capResult As Integer = 999
+
+        PokeString(namebuf, 0, "Test-NEF-Capability")
+
+        PokeInt(capargs, 0, AddressOf(namebuf))
+        PokeInt(capargs, 4, 19)
+        PokeInt(capargs, 8, 1)
+        PokeInt(capargs, 12, 2)
+        PokeInt(capargs, 16, 0)
+        PokeInt(capargs, 20, 0)
+
+        capResult = SysCall(1, 19, AddressOf(capargs), 0)
+
+        If capResult = 0 Then
+            Console.WriteLine("capability register syscall succeeded")
+        Else
+            Console.WriteLine("capability register syscall failed")
+        End If
+
+        Dim capId As Integer = 0
+        capId = PeekInt(capargs, 20)
+        If capId <> 0 Then
+            Console.WriteLine("capability register returned nonzero id")
+        Else
+            Console.WriteLine("capability register returned zero id")
+        End If
+
+        ' v0.18-ERGAENZUNG (ebenfalls im selben Programm, siehe syscall.h
+        ' SYSCALL_CORE_CAPABILITY_ACTIVATE / kernel/newkernel/capreg.h):
+        ' echter Ring-3-Aufruf des neuen Aktivierungs-Syscalls - aktiviert
+        ' die oben selbst registrierte Capability (EDX=capId,
+        ' ESI=Richtung), dann wieder inaktiv. Beweist den vollen Weg
+        ' Ring 3 -> syscall_dispatch() -> capreg_mark_active_owned()/
+        ' _mark_idle_owned() MIT echter Besitzpruefung (dieser Prozess
+        ' ist der Eigentuemer der ID aus capId).
+        Dim activateResult As Integer = 999
+        activateResult = SysCall(1, 20, capId, 0)
+        If activateResult = 0 Then
+            Console.WriteLine("capability activate syscall succeeded")
+        Else
+            Console.WriteLine("capability activate syscall failed")
+        End If
+
+        Dim idleResult As Integer = 999
+        idleResult = SysCall(1, 20, capId, 1)
+        If idleResult = 0 Then
+            Console.WriteLine("capability idle syscall succeeded")
+        Else
+            Console.WriteLine("capability idle syscall failed")
+        End If
+
+        ' Negativ-Probe: eine garantiert ungueltige Capability-ID (0) MUSS
+        ' abgelehnt werden, nicht faelschlich erfolgreich sein.
+        Dim invalidResult As Integer = 0
+        invalidResult = SysCall(1, 20, 0, 0)
+        If invalidResult <> 0 Then
+            Console.WriteLine("capability activate correctly rejected invalid id")
+        Else
+            Console.WriteLine("capability activate incorrectly accepted invalid id")
+        End If
+
+        ' v0.19-ERGAENZUNG (ebenfalls im selben Programm, siehe syscall.h
+        ' SYSCALL_CORE_CAPABILITY_RESOLVE / kernel/newkernel/capreg.h):
+        ' echter Ring-3-Aufruf der objektiven Ketten-Bewertung (Vision
+        ' Abschnitt 4). Fragt nach der besten Kette von IMAGE_SVG (3)
+        ' nach CAPREG_TYPE_NONE (0) - erreichbar NUR ueber die echte
+        ' Produktions-Zweierkette SVG-Icon-Renderer (3->4) gefolgt von
+        ' PixelBuffer-Anzeige (4->0), siehe capreg_register_builtins().
+        ' Die konkrete Capability-ID ist zur Buildzeit nicht vorhersagbar
+        ' (haengt von vorherigen Registrierungen in dieser Bootsequenz
+        ' ab, u.a. der oben selbst registrierten Test-NEF-Capability) -
+        ' geprueft wird deshalb nur das, was tatsaechlich stabil ist:
+        ' Erfolg, Kettenlaenge genau 2, Bewertung > 0, ID ungleich 0.
+        Dim resolveArgs As Buffer(20)
+        Dim resolveResult As Integer = 999
+
+        PokeInt(resolveArgs, 0, 3)
+        PokeInt(resolveArgs, 4, 0)
+        PokeInt(resolveArgs, 8, 0)
+        PokeInt(resolveArgs, 12, 0)
+        PokeInt(resolveArgs, 16, 0)
+
+        resolveResult = SysCall(1, 21, AddressOf(resolveArgs), 0)
+
+        If resolveResult = 0 Then
+            Console.WriteLine("capability resolve syscall succeeded")
+        Else
+            Console.WriteLine("capability resolve syscall failed")
+        End If
+
+        Dim resolveFirstId As Integer = 0
+        Dim resolveLen As Integer = 0
+        Dim resolveScore As Integer = 0
+        resolveFirstId = PeekInt(resolveArgs, 8)
+        resolveLen = PeekInt(resolveArgs, 12)
+        resolveScore = PeekInt(resolveArgs, 16)
+
+        If resolveFirstId <> 0 Then
+            Console.WriteLine("capability resolve returned nonzero first id")
+        Else
+            Console.WriteLine("capability resolve returned zero first id")
+        End If
+
+        If resolveLen = 2 Then
+            Console.WriteLine("capability resolve chain length correct")
+        Else
+            Console.WriteLine("capability resolve chain length incorrect")
+        End If
+
+        If resolveScore > 0 Then
+            Console.WriteLine("capability resolve score positive")
+        Else
+            Console.WriteLine("capability resolve score not positive")
+        End If
+
+        ' Negativ-Probe: TEXT_UTF8 (2) nach IMAGE_SVG (3) ist in der
+        ' echten Produktionstabelle NICHT erreichbar (keine Produktions-
+        ' Capability hat input_type TEXT_UTF8) - MUSS mit Fehlstatus
+        ' beantwortet werden, nicht faelschlich erfolgreich sein.
+        Dim resolveArgs2 As Buffer(20)
+        Dim resolveUnreachable As Integer = 0
+
+        PokeInt(resolveArgs2, 0, 2)
+        PokeInt(resolveArgs2, 4, 3)
+        PokeInt(resolveArgs2, 8, 0)
+        PokeInt(resolveArgs2, 12, 0)
+        PokeInt(resolveArgs2, 16, 0)
+
+        resolveUnreachable = SysCall(1, 21, AddressOf(resolveArgs2), 0)
+
+        If resolveUnreachable <> 0 Then
+            Console.WriteLine("capability resolve correctly rejected unreachable target")
+        Else
+            Console.WriteLine("capability resolve incorrectly found unreachable target")
+        End If
 
         Return 0
     End Function

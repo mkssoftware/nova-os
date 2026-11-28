@@ -1,0 +1,6 @@
+Module Libary
+    Function Main() As Int32
+        Console.WriteLine("Hallo von Libary")
+        Return 0
+    End Function
+End Module

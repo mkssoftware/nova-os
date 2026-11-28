@@ -25,6 +25,14 @@
     <Content Include="Assets\Icons\*.svg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Dateityp-Icons fuer die Windows-Dateiverknuepfung (siehe
+         FileAssociations.cs) - aus den Inkscape-SVGs im Projektordner
+         (ndb.svg/nds.svg/nef.svg/nlf.svg/nlm.svg/nui.svg) per SharpVectors
+         (dasselbe Rendering wie IconLoader.cs) zu echten mehrgroessigen
+         .ico-Dateien (16/24/32/48/64/128/256px) konvertiert. -->
+    <Content Include="Assets\Icons\FileTypes\*.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

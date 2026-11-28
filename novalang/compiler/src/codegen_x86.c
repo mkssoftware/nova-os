@@ -234,8 +234,86 @@ static uint8_t inverse_jcc(NcCmpOp op) {
     }
 }
 
+/* Von nc_codegen_x86() einmalig am Anfang gesetzt (siehe dortigen
+   Kommentar "is_library") - static statt eines zusaetzlichen Parameters
+   durch jede emit_*-Funktion, da nc_codegen_x86() nicht rekursiv/
+   reentrant aufgerufen wird (ein novac-Prozess compiliert genau eine
+   Datei). */
+static uint32_t g_nc_data_vaddr = NC_DATA_VADDR;
+static uint32_t g_nc_rodata_vaddr = NC_RODATA_VADDR;
+static uint32_t g_nc_buffer_vaddr = NC_BUFFER_VADDR;
+
 static uint32_t int_var_addr(uint32_t var_index) {
-    return NC_DATA_VADDR + var_index * 4u;
+    return g_nc_data_vaddr + var_index * 4u;
+}
+
+/* Laufzeit-Double-Variablen (v0.22, siehe NOVALANG_SPEC_v0.22.md): 8-
+   Byte-Slots DIREKT HINTER den 4-Byte-Integer-Slots in derselben DATA-
+   Section, auf 8 Byte ausgerichtet (SSE2-mov/add/sub/mul/divsd verlangt
+   keine Ausrichtung auf x86, aber sie vereinfacht die Adressrechnung und
+   vermeidet Cache-Line-Splits). mod->int_var_count bestimmt dabei den
+   Beginn der Double-Region - IDENTISCH zur Byteanzahl, die
+   nc_codegen_x86() tatsaechlich fuer die Integer-Slots in die DATA-
+   Section schreibt (siehe dort), daher immer konsistent. */
+static uint32_t dbl_region_base(const NcModule *mod) {
+    uint32_t int_bytes = mod->int_var_count * 4u;
+    return g_nc_data_vaddr + ((int_bytes + 7u) & ~7u);
+}
+static uint32_t dbl_var_addr(const NcModule *mod, uint32_t var_index) {
+    return dbl_region_base(mod) + var_index * 8u;
+}
+
+/* SSE2-Skalar-Double-Operationen (v0.22) - alle Formen "op xmm_reg,
+   [addr]" mit absoluter 32-Bit-Adresse (ModRM mod=00,reg=xmm_reg,
+   rm=101=disp32 - exakt wie emit_eax_memop32() fuer GP-Register, nur mit
+   dem F2-0F-Praefix und dem jeweiligen SSE2-Opcode). */
+#define SSE_MOVSD_LOAD  0x10u /* movsd xmm, [addr] */
+#define SSE_MOVSD_STORE 0x11u /* movsd [addr], xmm */
+#define SSE_ADDSD       0x58u
+#define SSE_MULSD       0x59u
+#define SSE_SUBSD       0x5Cu
+#define SSE_DIVSD       0x5Eu
+#define XMM0 0u
+
+static void emit_sse_op_mem(NcBuf *b, uint8_t op2, uint8_t xmm_reg, uint32_t addr) {
+    buf_push_u8(b, 0xF2u);
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, op2);
+    buf_push_u8(b, (uint8_t)((xmm_reg << 3) | 0x05u));
+    push_u32_le(b, addr);
+}
+
+/* Wertet expr nach XMM0 aus - echte Laufzeit-Gleitkomma-Arithmetik
+   (v0.22), kein Constant Folding, analog zu emit_int_expr() oben. Jeder
+   Literal-Term braucht eine ADRESSE (SSE2 kennt kein "movsd xmm,
+   imm64") - landet dafuer 8-Byte-ausgerichtet im RODATA-Pool (derselbe
+   Puffer wie String-Literale, nur mit rohen IEEE-754-Bytes statt Text;
+   unschaedlich, RODATA ist reiner Byte-Speicher). Gibt -1 zurueck, wenn
+   der RODATA-Pool (NC_RODATA_MAX_SIZE) dabei ueberlaufen wuerde - ein
+   ehrlicher Codegen-Fehler statt stillschweigend falscher Adressen. */
+static int emit_dbl_expr(NcBuf *code, NcBuf *rodata, const NcModule *mod, NcDblTerm *expr) {
+    for (NcDblTerm *t = expr; t; t = t->next) {
+        uint32_t addr;
+        if (t->is_var) {
+            addr = dbl_var_addr(mod, t->var_index);
+        } else {
+            uint32_t pad = (8u - (rodata->len % 8u)) % 8u;
+            if ((uint64_t)rodata->len + pad + 8u > (uint64_t)NC_RODATA_MAX_SIZE) return -1;
+            for (uint32_t i = 0; i < pad; ++i) buf_push_u8(rodata, 0u);
+            addr = g_nc_rodata_vaddr + rodata->len;
+            uint8_t bytes[8];
+            memcpy(bytes, &t->literal, 8u);
+            buf_push_bytes(rodata, bytes, 8u);
+        }
+        if (t == expr) {
+            emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM0, addr);
+        } else {
+            uint8_t op2 = (t->op == '+') ? SSE_ADDSD : (t->op == '-') ? SSE_SUBSD :
+                          (t->op == '*') ? SSE_MULSD : SSE_DIVSD;
+            emit_sse_op_mem(code, op2, XMM0, addr);
+        }
+    }
+    return 0;
 }
 
 /* Wertet expr nach EAX aus - echte Laufzeit-Addition/Subtraktion, kein
@@ -292,6 +370,14 @@ static void emit_int_expr(NcBuf *code, NcIntTerm *expr) {
    Backpatching, nur mit rel32 (Functions koennen weiter als 127 Byte
    voneinander entfernt liegen). */
 #define NC_MAX_CALL_PATCHES 64u
+/* v0.21 (siehe NOVALANG_SPEC_v0.21.md): Catch-Backpatch-Ziele fuer
+   "Throw" INNERHALB eines aktiven Try-Koerpers - siehe emit_try()/
+   STMT_THROW in emit_stmt_list(). EINFACHE, NICHT verschachtelbare
+   Version (vom Parser erzwungen, siehe parse_try()): GENAU EIN
+   aktiver Try-Kontext zur gleichen Zeit, daher reicht ein einzelnes
+   Flag + eine einzelne Patch-Liste statt eines Stacks. */
+#define NC_MAX_CATCH_PATCHES 16u
+
 typedef struct NcCodegenCtx {
     const NcModule *mod;
     uint32_t func_offset[16];
@@ -299,6 +385,9 @@ typedef struct NcCodegenCtx {
     uint32_t patch_at[NC_MAX_CALL_PATCHES];
     uint32_t patch_func[NC_MAX_CALL_PATCHES];
     uint32_t patch_count;
+    int      catch_active;
+    uint32_t catch_patch_at[NC_MAX_CATCH_PATCHES];
+    uint32_t catch_patch_count;
 } NcCodegenCtx;
 
 /* call rel32 (Opcode 0xE8 /rel32) - rel ist relativ zur Adresse DIREKT
@@ -371,12 +460,41 @@ static int emit_while(NcBuf *code, NcBuf *rodata, NcStmt *st, NcCodegenCtx *ctx)
     return 0;
 }
 
+/* Try/Catch (v0.21, siehe NOVALANG_SPEC_v0.21.md): try_body wird MIT
+   ctx->catch_active=1 emittiert - jedes "Throw" darin (siehe
+   STMT_THROW in emit_stmt_list()) erzeugt statt der Print+YIELD-
+   Endlosschleife NUR einen Backpatch-Sprung, dessen Ziel hier,
+   NACHDEM try_body vollstaendig emittiert ist, auf den Beginn von
+   catch_body gepatcht wird. Der NORMALE (nicht throwende) Pfad am Ende
+   von try_body ueberspringt catch_body per eigenem Sprung. */
+static int emit_try(NcBuf *code, NcBuf *rodata, NcStmt *st, NcCodegenCtx *ctx) {
+    ctx->catch_active = 1;
+    ctx->catch_patch_count = 0;
+    if (emit_stmt_list(code, rodata, st->if_then_body, ctx) != 0) return -1;
+    ctx->catch_active = 0;
+
+    uint32_t skip_catch_patch = emit_jump_placeholder(code, JMP_SHORT);
+    /* code->len ist JETZT, vor jeglichem catch_body-Code, exakt der
+       Beginn von catch_body - patch_jump() berechnet das Sprungziel
+       relativ zum AKTUELLEN code->len (siehe dessen Kommentar), daher
+       muessen die catch_patch_at-Eintraege HIER, vor emit_stmt_list()
+       fuer catch_body, gepatcht werden. */
+    for (uint32_t i = 0; i < ctx->catch_patch_count; ++i) {
+        if (patch_jump(code, ctx->catch_patch_at[i]) != 0) return -1;
+    }
+    ctx->catch_patch_count = 0;
+
+    if (emit_stmt_list(code, rodata, st->if_else_body, ctx) != 0) return -1;
+    if (patch_jump(code, skip_catch_patch) != 0) return -1;
+    return 0;
+}
+
 static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCtx *ctx) {
     for (NcStmt *st = stmts; st; st = st->next) {
         if (st->kind == STMT_WRITELINE) {
             uint32_t str_total_len = st->string_len + 2u; /* + "\r\n" */
             if (rodata->len + str_total_len > NC_RODATA_MAX_SIZE) return -1; /* siehe codegen_x86.h */
-            uint32_t str_vaddr = NC_RODATA_VADDR + rodata->len;
+            uint32_t str_vaddr = g_nc_rodata_vaddr + rodata->len;
             buf_push_bytes(rodata, st->string_arg, st->string_len);
             buf_push_u8(rodata, '\r');
             buf_push_u8(rodata, '\n');
@@ -387,8 +505,63 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
             emit_mov_imm32(code, REG_EBX, NC_SYSCALL_CORE_DEBUG_WRITE);
             emit_mov_imm32(code, REG_ECX, NC_SYSCALL_ABI_VERSION);
             emit_int80(code);
+        } else if (st->kind == STMT_THROW) {
+            /* "Throw New <Typname>(Msg)" (v0.19/v0.21, siehe NOVALANG_
+               SPEC_v0.19.md/v0.21.md) - Nachricht IMMER ausgeben
+               (IDENTISCH zu STMT_WRITELINE). Danach: INNERHALB eines
+               aktiven Try (ctx->catch_active, siehe emit_try()) nur ein
+               Backpatch-Sprung zum Catch-Koerper; AUSSERHALB ein
+               PERMANENTES Anhalten (IDENTISCH zur STMT_RETURN-YIELD-
+               Endlosschleife) - NovaOS kennt sonst kein Stack-
+               Unwinding (siehe NOVALANG_SPEC_v0.1.md Abschnitt 3). */
+            uint32_t str_total_len = st->string_len + 2u;
+            if (rodata->len + str_total_len > NC_RODATA_MAX_SIZE) return -1;
+            uint32_t str_vaddr = g_nc_rodata_vaddr + rodata->len;
+            buf_push_bytes(rodata, st->string_arg, st->string_len);
+            buf_push_u8(rodata, '\r');
+            buf_push_u8(rodata, '\n');
+
+            emit_mov_imm32(code, REG_EDX, str_vaddr);
+            emit_mov_imm32(code, REG_ESI, str_total_len);
+            emit_mov_imm32(code, REG_EAX, NC_SYSCALL_SERVICE_CORE);
+            emit_mov_imm32(code, REG_EBX, NC_SYSCALL_CORE_DEBUG_WRITE);
+            emit_mov_imm32(code, REG_ECX, NC_SYSCALL_ABI_VERSION);
+            emit_int80(code);
+
+            if (ctx->catch_active) {
+                if (ctx->catch_patch_count >= NC_MAX_CATCH_PATCHES) return -1;
+                ctx->catch_patch_at[ctx->catch_patch_count++] = emit_jump_placeholder(code, JMP_SHORT);
+            } else {
+                uint32_t loop_start = code->len;
+                emit_mov_imm32(code, REG_EAX, NC_SYSCALL_SERVICE_CORE);
+                emit_mov_imm32(code, REG_EBX, NC_SYSCALL_CORE_YIELD);
+                emit_mov_imm32(code, REG_ECX, NC_SYSCALL_ABI_VERSION);
+                emit_int80(code);
+                if (emit_jmp_to(code, JMP_SHORT, loop_start) != 0) return -1;
+            }
+        } else if (st->kind == STMT_TRY) {
+            if (emit_try(code, rodata, st, ctx) != 0) return -1;
         } else if (st->kind == STMT_ASSIGN_INT) {
             emit_int_expr(code, st->assign_expr);
+            emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(st->assign_var_index));
+        } else if (st->kind == STMT_ASSIGN_DBL) {
+            /* "x = DblExpr" bzw. der Init-Code von "Dim x As Double =
+               DblExpr" (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte
+               SSE2-Laufzeit-Gleitkomma-Arithmetik nach XMM0, dann
+               zurueckgeschrieben in den 8-Byte-Slot der Zielvariable. */
+            if (emit_dbl_expr(code, rodata, ctx->mod, st->assign_dbl_expr) != 0) return -1;
+            emit_sse_op_mem(code, SSE_MOVSD_STORE, XMM0, dbl_var_addr(ctx->mod, st->assign_dbl_var_index));
+        } else if (st->kind == STMT_ASSIGN_INT_FROM_DBL) {
+            /* "x = ToInt(DblExpr)" (v0.22, siehe NOVALANG_SPEC_v0.22.md) -
+               cvttsd2si eax, xmm0 (Opcode F2 0F 2C /r, ModRM mod=11,
+               reg=eax=000, rm=xmm0=000 -> 0xC0): Gleitkomma-nach-
+               Ganzzahl-Konvertierung, Abschneiden Richtung Null (wie
+               C-"(int)double"), KEIN Runden. */
+            if (emit_dbl_expr(code, rodata, ctx->mod, st->assign_dbl_expr) != 0) return -1;
+            buf_push_u8(code, 0xF2u);
+            buf_push_u8(code, 0x0Fu);
+            buf_push_u8(code, 0x2Cu);
+            buf_push_u8(code, 0xC0u);
             emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(st->assign_var_index));
         } else if (st->kind == STMT_ASSIGN_SYSCALL) {
             /* service/operation/arg1/arg2 -> EAX/EBX/ECX/EDX/ESI, int
@@ -524,15 +697,20 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
     return 0;
 }
 
-int nc_codegen_x86(const NcModule *mod,
+int nc_codegen_x86(const NcModule *mod, int is_library,
                     uint8_t **out_code_buf, uint32_t *out_code_len,
                     uint8_t **out_rodata_buf, uint32_t *out_rodata_len,
                     uint8_t **out_data_buf, uint32_t *out_data_len,
-                    uint8_t **out_buffer_buf, uint32_t *out_buffer_len) {
+                    uint8_t **out_buffer_buf, uint32_t *out_buffer_len,
+                    uint32_t *out_func_offsets) {
     *out_code_buf = NULL; *out_code_len = 0;
     *out_rodata_buf = NULL; *out_rodata_len = 0;
     *out_data_buf = NULL; *out_data_len = 0;
     *out_buffer_buf = NULL; *out_buffer_len = 0;
+
+    g_nc_data_vaddr = is_library ? NC_LIB_DATA_VADDR : NC_DATA_VADDR;
+    g_nc_rodata_vaddr = is_library ? NC_LIB_RODATA_VADDR : NC_RODATA_VADDR;
+    g_nc_buffer_vaddr = is_library ? NC_LIB_BUFFER_VADDR : NC_BUFFER_VADDR;
 
     if (mod->function_count == 0) return -1;
 
@@ -544,6 +722,21 @@ int nc_codegen_x86(const NcModule *mod,
 
     for (uint32_t i = 0; i < mod->int_var_count; ++i) {
         push_u32_le(&data, (uint32_t)mod->int_var_initial[i]);
+    }
+
+    /* v0.22 (siehe NOVALANG_SPEC_v0.22.md): Laufzeit-Double-Slots DIREKT
+       HINTER den Integer-Slots, auf 8 Byte ausgerichtet (siehe
+       dbl_region_base() oben - MUSS mit dieser Schreibreihenfolge/
+       -ausrichtung konsistent bleiben). Der hier geschriebene Wert ist
+       IMMER 0.0 (siehe ast.h dbl_var_initial-Kommentar/parse_dim()) -
+       ein etwaiger echter Initialwert wird vom emittierten
+       STMT_ASSIGN_DBL-Init-Code beim allerersten Ausfuehren ueberschrieben,
+       nicht hier als statisches DATA-Literal. */
+    while (data.len % 8u != 0u) buf_push_u8(&data, 0u);
+    for (uint32_t i = 0; i < mod->dbl_var_count; ++i) {
+        uint8_t bytes[8];
+        memcpy(bytes, &mod->dbl_var_initial[i], 8u);
+        buf_push_bytes(&data, bytes, 8u);
     }
 
     /* v0.9 (siehe NOVALANG_SPEC_v0.9.md): Main (immer functions[0]) wird
@@ -600,7 +793,7 @@ int nc_codegen_x86(const NcModule *mod,
            Initialisierung zur Compile-Zeit, siehe ast.h-Kommentar zu
            NcModule::patch_*. */
         for (uint32_t i = 0; i < mod->patch_count; ++i) {
-            uint32_t rel = mod->patch_addr[i] - NC_BUFFER_VADDR;
+            uint32_t rel = mod->patch_addr[i] - g_nc_buffer_vaddr;
             if ((uint64_t)rel + (uint64_t)mod->patch_len[i] > (uint64_t)bufregion.len) {
                 free(code.data); free(rodata.data); free(data.data); free(bufregion.data);
                 return -1; /* sollte durch die Parser-Pruefung nie vorkommen */
@@ -613,5 +806,8 @@ int nc_codegen_x86(const NcModule *mod,
     *out_rodata_buf = rodata.data; *out_rodata_len = rodata.len;
     *out_data_buf = data.data; *out_data_len = data.len;
     *out_buffer_buf = bufregion.data; *out_buffer_len = bufregion.len;
+    if (out_func_offsets != NULL) {
+        for (uint32_t i = 0; i < mod->function_count; ++i) out_func_offsets[i] = ctx.func_offset[i];
+    }
     return 0;
 }

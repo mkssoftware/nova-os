@@ -12,14 +12,20 @@ public partial class LanguageReferenceDialog : Window
 {
     private static readonly (string Name, string Desc)[] Keywords =
     {
-        ("Module", "Beginnt ein Modul (Namensraum der obersten Ebene)."),
-        ("End", "Schließt Module/Function/If/While (z. B. 'End Function')."),
+        ("Module", "Beginnt ein Modul."),
+        ("End", "Schließt Module/Function/If/While/Namespace (z. B. 'End Function')."),
         ("Function", "Deklariert eine Funktion."),
         ("As", "Trennt Name und Typ (z. B. 'Dim x As Integer', 'Function Main() As Int32')."),
         ("Return", "Beendet eine Funktion mit einem Rückgabewert."),
         ("Dim", "Deklariert eine lokale Variable."),
         ("If / Then / Else", "Bedingte Verzweigung."),
         ("While", "Schleife mit Vorabbedingung."),
+        ("Namespace", "Umschließt genau ein Module (rein strukturell, noch keine Mehrdatei-Auflösung)."),
+        ("Public / Private", "Sichtbarkeitsmodifikator vor Module/Function/Const (geparst, noch nicht erzwungen)."),
+        ("Const", "Compile-time-konstante Integer-Variable - Zuweisung wird vom Compiler abgelehnt."),
+        ("Structure", "Reiner Const-Behälter, NUR in einer per '--ref' eingebundenen Referenzdatei erkannt (kein echter Typ, keine Felder/Instanzen)."),
+        ("Throw New <Typ>(Nachricht)", "Gibt die Nachricht aus - innerhalb eines Try abgefangen (siehe 'Try / Catch'), sonst hält der Prozess danach DAUERHAFT an (NovaOS kennt kein Stack-Unwinding über Funktionsgrenzen)."),
+        ("Try / Catch", "Fängt JEDEN 'Throw' im Try-Körper ab und führt den Catch-Körper statt des Anhaltens aus. NICHT verschachtelbar, kein Exception-Typ/-Objektmodell, kein Abfangen über Funktionsgrenzen hinweg."),
     };
 
     private static readonly (string Name, string Desc)[] Types =
@@ -28,6 +34,7 @@ public partial class LanguageReferenceDialog : Window
         ("String", "Zeichenketten-Variablentyp bei 'Dim'."),
         ("Buffer", "Roher Speicherpuffer-Typ."),
         ("Int32", "EINZIG unterstützter Function-Rückgabetyp (nicht 'Integer')."),
+        ("Double", "NUR als 'Const ... As Double' - eine reine Compile-Zeit-Konstante ohne Laufzeittyp, lesbar nur per Zeichenkettenverkettung ('&')."),
     };
 
     private static readonly (string Name, string Desc)[] Builtins =

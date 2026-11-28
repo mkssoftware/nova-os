@@ -7,5 +7,8 @@
     "SECURITY_CAP_POWER_PROFILE",
     "SECURITY_CAP_MEMORY",
     "SECURITY_CAP_POWER_SHUTDOWN"
+  ],
+  "ReferenceFiles": [
+    "integer.nova"
   ]
 }

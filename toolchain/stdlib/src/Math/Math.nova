@@ -1,0 +1,57 @@
+' Math.nova - NovaLang Standard Library, Modul "Math" (siehe
+' toolchain/stdlib/README.md fuer Architektur/Bauprozess).
+'
+' ERSTE echte Standardbibliotheksfunktionen dieses Auftrags (NovaOS -
+' Permanente Integration der NovaLang Standard Library, Phase 4): reine
+' NovaLang-Functions, KEINE Compiler-Intrinsics (die Aufgabe erlaubt
+' Intrinsics ausdruecklich NUR dort, wo technisch erforderlich, z.B.
+' hardwarenahe Operationen - fuer Ganzzahl-Arithmetik besteht keine
+' solche Notwendigkeit).
+'
+' "Main" ist bei novac.exe PFLICHT (immer die erste Function eines
+' Moduls, siehe NOVALANG_SPEC_v0.9.md) - fuer eine Bibliothek (nie
+' selbst als Prozess gestartet) bleibt sie ein harmloser Platzhalter,
+' der nie aufgerufen wird; die eigentlichen Bibliotheksfunktionen
+' (Abs/Max/Min) folgen danach und werden ueber ihren per
+' "novac --symbols" ermittelten Code-Offset als NEF-EXPORTS-Eintraege
+' verpackt (siehe scripts/build-stdlib.ps1).
+Module Math
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Abs(x): liefert den Betrag von x.
+    '
+    ' NovaLang-Standardbibliothek-Auftrag Phase 8 (2026-11-28, echter
+    ' Integrationstest "Quelle aendern -> neu bauen -> neu starten ->
+    ' beweisen, dass die Aenderung wirkt"): zusaetzliche, bewusst
+    ' redundante zweite Pruefung ergaenzt - aendert die compilierten
+    ' Code-Bytes DIESER Function tatsaechlich (laengere Function),
+    ' wodurch sich die Code-Offsets von Max/Min (werden danach emittiert)
+    ' real verschieben. Verhalten bleibt unveraendert (weiterhin Betrag).
+    Function Abs(x As Integer) As Int32
+        If x < 0 Then
+            Return 0 - x
+        End If
+        If x >= 0 Then
+            Return x
+        End If
+        Return x
+    End Function
+
+    ' Max(a, b): liefert den groesseren der beiden Werte.
+    Function Max(a As Integer, b As Integer) As Int32
+        If a > b Then
+            Return a
+        End If
+        Return b
+    End Function
+
+    ' Min(a, b): liefert den kleineren der beiden Werte.
+    Function Min(a As Integer, b As Integer) As Int32
+        If a < b Then
+            Return a
+        End If
+        Return b
+    End Function
+End Module

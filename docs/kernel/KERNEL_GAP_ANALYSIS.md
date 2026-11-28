@@ -139,7 +139,7 @@ VISIBLE`/`_GET_SETTINGS_VISIBLE`/`_GET_AUTOHIDE_ENABLED` (reine Lesezugriffe)
 bewusst NICHT gegated — Sichtbarkeitsabfragen sind nicht sicherheitskritisch
 und jeder Prozess darf sie lesen.
 
-### 2.3 Prozess-Lebenszyklus (`process.c`, 259 Zeilen) — **TEILWEISE BEHOBEN (2026-11-24)**
+### 2.3 Prozess-Lebenszyklus (`process.c`, 259 Zeilen) — **BEHOBEN (2026-11-24 Objekt-/Security-Cleanup, 2026-11-27 Adressraum-Freigabe)**
 
 **Update:** `process_reap()` ruft jetzt tatsächlich `object_release(rec->handle)`
 und das neu ergänzte `security_forget(rec->pid)` (`security.c`/`security.h`)
@@ -200,6 +200,51 @@ Versuch sofort statt Minuten später sichtbar machen) oder (b) einen
 gezielten Debug-Build mit CR2/Vektor-Ausgabe im Exception-Pfad (siehe
 `interrupt.c:99-104`, aktuell ohne Diagnoseausgabe) **dauerhaft** ergänzt,
 bevor der nächste Versuch gestartet wird.
+
+**Zweiter Versuch (2026-11-27, ERFOLGREICH, Teil des Vision-Gap-Audit-
+Auftrags "verdrahte alles" - siehe `docs/kernel/NOVAOS_VISION_GAP_ANALYSIS.md`
+Abschnitt 10):** `paging_destroy_address_space()` neu implementiert
+(`paging.c`), diesmal mit einem WICHTIGEN Unterschied zum ersten Versuch:
+nicht nur pro Directory-Eintrag gegen den Kernel-Basis-Adressraum
+vergleichen, sondern **zusätzlich jeden einzelnen PTE innerhalb einer
+privatisierten Tabelle** einzeln gegen die entsprechende Kernel-Tabelle an
+derselben Stelle prüfen - eine per `paging_map_page_into()` privatisierte
+Tabelle entsteht durch KOPIEREN der kompletten 1024-Eintrag-Tabelle und
+kann daher selbst eine Mischung aus geerbten (weiterhin geteilten) und
+echten neuen (prozesseigenen) Einträgen enthalten; ob der erste Versuch
+nur auf Tabellen- statt auf PTE-Ebene verglich, ließ sich nicht mehr
+nachvollziehen (vollständig zurückgenommener Code, nicht in Git), ist
+aber ein plausibler Kandidat für die damalige Ursache. Bricht bei jedem
+`pmm_free_page()`-Fehlschlag SOFORT ab (kein Weiterlaufen über eine
+erkannte Inkonsistenz hinweg) - nutzt damit aktiv den seit dem ersten
+Versuch neu vorhandenen Doppel-Freigabe-Schutz (siehe PMM-Hardening
+unten) als Sicherheitsnetz. In `process_reap()` verdrahtet, aber NUR für
+echte Userspace-Prozesse mit einem ECHTEN `paging_create_address_space()`-
+Directory (mehrere Selbsttest-Prozesse in diesem Kernel nutzen rein
+synthetische cr3-Werte ohne echtes Paging-Objekt dahinter - siehe
+process.c-Kommentar). Zusätzlich txmgr/txlog verdrahtet, aber EHRLICH nur
+als Audit-Trail + `selfprot.c`-Fehlerflaggung, NICHT als echtes
+Speicher-Rollback (dafür bietet `pmm.h` bewusst keine "Rahmen an
+bestimmter Adresse wieder als belegt markieren"-Funktion - das wäre
+vorgetäuschte Transaktionalität gewesen).
+
+**Verifikation (bewusst über den ursprünglichen kurzen Boot-Test
+hinausgehend, da die erste Korruption "viele Selbsttests später"
+auftrat):** neuer Stress-Selbsttest in `kmain.c` (nach dem bestehenden
+Thread-Test-Isolationscheck) durchläuft 32 Zyklen aus echtem
+`paging_create_address_space()` + `paging_map_page_into()` (mindestens
+eine Seite wird WIRKLICH privatisiert, nicht nur der billige
+"alles-geteilt"-Fall geprüft) + `process_create()`/`process_terminate()`/
+`process_reap()` über den ECHTEN Produktionspfad, und prüft danach
+`pmm_frame_count()` auf EXAKTE Übereinstimmung mit dem Ausgangswert.
+Boot-verifiziert: `NOVA: paging_destroy_address_space() Stress (32
+Zyklen, kein PMM-Leck) ok`, UND - entscheidend - alle ~40 nachfolgenden
+Selbsttests sowie NovaShell/GUI-Interaktion bis Bootende liefen im
+SELBEN Boot fehlerfrei weiter (genau die Phase, in der die erste Version
+Stunden-äquivalent später gescheitert wäre). 0 `FEHLGESCHLAGEN`-Zeilen.
+Promotet nach `build/nova-uefi.img` und `qemu-test/nova-uefi.img`. Siehe
+Projekt-Memory `project_vision_wiring_paging_destroy.md` für den vollen
+Kontext.
 
 **Separat und unabhängig gefunden, behoben und boot-verifiziert:**
 `frame_alloc_contiguous()` (`framealloc.c`) rief `pmm_alloc_page()` in

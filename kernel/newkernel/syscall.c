@@ -23,6 +23,7 @@
 #include "pmm.h"
 #include "nef_loader.h"
 #include "security.h"
+#include "capreg.h"
 
 static int syscall_mgr_initialized = 0;
 /* Sichtbarkeits-Flag fuer das Startmenue (siehe SYSCALL_CORE_TOGGLE_
@@ -214,7 +215,22 @@ int syscall_shutdown_authorized(uint32_t caller_cr3) {
     if (caller_pid == 0 || caller_pid != syscall_shutdown_authorized_pid) {
         return 0;
     }
-    return (cap_check(syscall_shutdown_cap_id, CAP_RIGHT_SHUTDOWN) == 0) ? 1 : 0;
+    if (cap_check(syscall_shutdown_cap_id, CAP_RIGHT_SHUTDOWN) != 0) {
+        return 0;
+    }
+    /* 2026-11-27 (siehe docs/kernel/NOVAOS_VISION_GAP_ANALYSIS.md
+       Abschnitt 10, "verdrahte alles"): Defense in Depth - zusaetzlich
+       zum cap_core-Delegations-Capability (oben) jetzt AUCH die flache
+       SECURITY_CAP_POWER_SHUTDOWN-Bitmaske verlangen. SECURITY_CAP_
+       POWER_SHUTDOWN war bisher eine in .nproj-Manifesten anforderbare,
+       aber vom Kernel an KEINER Stelle tatsaechlich geprueft Capability -
+       reiner toter Deklarationswert. Diese Pruefung kann NUR zusaetzlich
+       EINSCHRAENKEN, niemals weniger streng als vorher sein (beide
+       Bedingungen muessen gelten) - keine Regression fuer den bereits
+       funktionierenden Pfad, da ushell_process_initialize() dem
+       Startmenue-Prozess diese Security-Cap jetzt ebenfalls real erteilt
+       (siehe dortigen Kommentar). */
+    return (security_check(caller_pid, SECURITY_CAP_POWER_SHUTDOWN) == 1) ? 1 : 0;
 }
 
 /* Ermittelt den echten Besitzer eines Syscalls aus dem aktuell aktiven
@@ -881,6 +897,102 @@ uint32_t syscall_dispatch(uint32_t frame_ptr) {
         return frame_ptr;
     }
 
+    if (operation == SYSCALL_CORE_CAPABILITY_REGISTER) {
+        uint32_t args_addr = frame_read(frame_ptr, FRAME_OFF_EDX);
+        if (syscall_validate_user_range(args_addr, sizeof(syscall_capreg_register_args_t)) != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_POINTER);
+            return frame_ptr;
+        }
+        syscall_capreg_register_args_t *args =
+            (syscall_capreg_register_args_t *)(uintptr_t)args_addr;
+        if (syscall_validate_user_range(args->name_addr, args->name_len) != 0 ||
+            args->name_len >= CAPREG_NAME_MAX) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_POINTER);
+            return frame_ptr;
+        }
+        /* Name muss nullterminiert sein (capreg_register_process()
+           laeuft auf '\0', nicht auf name_len) - der Ring-3-Puffer
+           selbst liegt im validierten Fenster, aber das Nullbyte
+           dahinter MUSS es ebenfalls, sonst liest parse ueber den
+           validierten Bereich hinaus. */
+        if (syscall_validate_user_range(args->name_addr, args->name_len + 1u) != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_POINTER);
+            return frame_ptr;
+        }
+        const char *name = (const char *)(uintptr_t)args->name_addr;
+        if (name[args->name_len] != '\0') {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_POINTER);
+            return frame_ptr;
+        }
+
+        uint32_t out_id = 0;
+        int rc = capreg_register_process(name, args->input_type, args->output_type,
+                                          args->required_security_caps, caller_pid, &out_id);
+        if (rc != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OPERATION);
+            return frame_ptr;
+        }
+        args->out_id = out_id;
+        ++syscall_stats_successful;
+        frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OK);
+        return frame_ptr;
+    }
+
+    if (operation == SYSCALL_CORE_CAPABILITY_ACTIVATE) {
+        uint32_t cap_id = frame_read(frame_ptr, FRAME_OFF_EDX);
+        uint32_t direction = frame_read(frame_ptr, FRAME_OFF_ESI);
+
+        int rc = (direction == SYSCALL_CAPABILITY_DIRECTION_IDLE)
+                     ? capreg_mark_idle_owned(cap_id, caller_pid)
+                     : capreg_mark_active_owned(cap_id, caller_pid);
+        if (rc != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OPERATION);
+            return frame_ptr;
+        }
+        ++syscall_stats_successful;
+        frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OK);
+        return frame_ptr;
+    }
+
+    if (operation == SYSCALL_CORE_CAPABILITY_RESOLVE) {
+        uint32_t args_addr = frame_read(frame_ptr, FRAME_OFF_EDX);
+        if (syscall_validate_user_range(args_addr, sizeof(syscall_capreg_resolve_args_t)) != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_POINTER);
+            return frame_ptr;
+        }
+        syscall_capreg_resolve_args_t *args =
+            (syscall_capreg_resolve_args_t *)(uintptr_t)args_addr;
+
+        /* Pfad-Puffer lebt ausschliesslich auf dem Kernel-Stack - nur
+           out_first_id/out_chain_len/out_score (Skalare) gehen an den
+           Ring-3-Aufrufer zurueck, siehe Begruendung im syscall.h-
+           Kommentar. 4 Hops Rekursionstiefe reichen fuer alle aktuell
+           registrierten Produktions-Ketten (laengste bislang: 2). */
+        uint32_t path[4];
+        uint32_t len = 0;
+        uint32_t score = 0;
+        int rc = capreg_resolve_best_chain(args->input_type, args->target_type,
+                                            path, 4u, &len, &score);
+        if (rc != 0) {
+            ++syscall_stats_failed;
+            frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OPERATION);
+            return frame_ptr;
+        }
+        args->out_first_id = path[0];
+        args->out_chain_len = len;
+        args->out_score = score;
+        ++syscall_stats_successful;
+        frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_OK);
+        return frame_ptr;
+    }
+
     if (operation == SYSCALL_CORE_SHUTDOWN) {
         /* NPSPEC-SECURITY-CAPABILITY-0001: nur der Prozess, dem per
            syscall_grant_shutdown_capability() das Shutdown-Capability
@@ -1467,7 +1579,9 @@ int syscall_manager_self_test(void) {
     if (syscall_shutdown_authorized(0xCAFEF00Du) != 0) goto cap_test_fail; /* noch keine Vergabe */
 
     if (syscall_grant_shutdown_capability(cap_test_pid) != 0) goto cap_test_fail;
-    if (syscall_shutdown_authorized(0xCAFEF00Du) != 1) goto cap_test_fail; /* Inhaber */
+    if (syscall_shutdown_authorized(0xCAFEF00Du) != 0) goto cap_test_fail; /* cap_core-Cap vergeben, SECURITY_CAP_POWER_SHUTDOWN (Defense in Depth, siehe syscall_shutdown_authorized()) noch NICHT - muss weiterhin verweigert werden */
+    if (security_grant(cap_test_pid, SECURITY_CAP_POWER_SHUTDOWN) != 0) goto cap_test_fail;
+    if (syscall_shutdown_authorized(0xCAFEF00Du) != 1) goto cap_test_fail; /* Inhaber, jetzt BEIDE Bedingungen erfuellt */
     if (syscall_shutdown_authorized(0xDEADF00Du) != 0) goto cap_test_fail; /* anderer Prozess */
     if (syscall_shutdown_authorized(0x12345678u) != 0) goto cap_test_fail; /* unbekanntes cr3 */
 

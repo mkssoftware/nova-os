@@ -107,7 +107,16 @@ void input_initialize(void) {
     ps2_controller_initialize();
 }
 
+/* Letzter Tick mit echter Benutzeraktivitaet (2026-11-27, fuer Nova
+   Background Diagnostics, siehe nbd.h) - wird hier EINMALIG, zentral
+   fuer Tastatur UND Maus aktualisiert, da input_push_event() der eine
+   Chokepoint ist, durch den jedes echte Eingabeereignis laeuft (siehe
+   ps2_keyboard_isr_byte/ps2_mouse_isr_byte). */
+static uint32_t input_last_activity_ticks = 0;
+
 void input_push_event(const input_event_t *evt) {
+    input_last_activity_ticks = timer_get_ticks();
+
     if (input_ring_count >= INPUT_RING_CAPACITY) {
         ++input_dropped;
         return;
@@ -115,6 +124,12 @@ void input_push_event(const input_event_t *evt) {
     input_ring[input_ring_head] = *evt;
     input_ring_head = (input_ring_head + 1u) % INPUT_RING_CAPACITY;
     ++input_ring_count;
+}
+
+/* Ticks seit dem letzten echten Tastatur-/Mausereignis - Grundlage fuer
+   NBDs Ruecksichtnahme auf Benutzeraktivitaet (siehe nbd.c). */
+uint32_t input_idle_ticks(void) {
+    return timer_get_ticks() - input_last_activity_ticks;
 }
 
 uint32_t input_dropped_count(void) {

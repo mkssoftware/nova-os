@@ -85,6 +85,83 @@ int paging_create_address_space(uint32_t *out_directory_phys) {
     return 0;
 }
 
+/* 2026-11-27, zweiter Versuch (siehe paging.h-Kommentar fuer den vollen
+   Kontext zum ersten, zurueckgenommenen Versuch vom 2026-11-24). Root-
+   Cause-Hypothese fuer die damalige SPAETE Korruption (CR2 weit ausserhalb
+   des RAM, erst nach vielen weiteren Selbsttests sichtbar): ein neu per
+   paging_create_address_space() angelegtes Directory KLONT zunaechst ALLE
+   1024 PDEs des Kernel-Basis-Adressraums - die meisten Eintraege zeigen
+   also anfangs auf GENAU DIESELBEN physischen Seitentabellen wie der
+   Kernel (und jeder andere, ebenso geklonte Adressraum). ERST
+   paging_map_page_into() privatisiert eine einzelne Tabelle (Copy-on-
+   Write auf 4-MiB-Granularitaet), und zwar durch KOPIEREN der KOMPLETTEN
+   1024-Eintrag-Tabelle - eine privatisierte Tabelle kann daher selbst
+   wieder eine MISCHUNG aus (a) geerbten, weiterhin mit dem Kernel
+   GETEILTEN Eintraegen (Tabelle kopiert, aber der jeweilige Rahmen
+   dahinter ist derselbe wie im Original) und (b) echten neuen, diesem
+   Adressraum EXKLUSIVEN Eintraegen enthalten. Ein naives "jede
+   vorhandene Tabelle/jeden vorhandenen Rahmen dieses Directories
+   freigeben" wuerde daher mit hoher Wahrscheinlichkeit Rahmen freigeben,
+   die der Kernel-Basis-Adressraum (oder ein anderer, noch laufender
+   Prozess) weiterhin aktiv nutzt - genau das Muster einer SPAETEN,
+   schwer reproduzierbaren Korruption, sobald der PMM diesen Rahmen
+   spaeter fuer etwas voellig anderes neu vergibt. Diese Implementierung
+   vergleicht daher JEDE Tabelle UND jeden Rahmen darin explizit gegen
+   den Kernel-Basis-Adressraum an DERSELBEN Stelle, bevor irgendetwas
+   freigegeben wird. */
+int paging_destroy_address_space(uint32_t directory_phys) {
+    if (!paging_enabled || directory_phys == 0) return -1;
+    if (directory_phys == paging_kernel_directory_phys) return -1; /* Kernel-Basis-Adressraum selbst - niemals */
+    if (directory_phys == paging_directory_phys) return -1; /* aktuell per CR3 aktiv - niemals den eigenen laufenden Adressraum */
+
+    uint32_t *directory = (uint32_t *)(uintptr_t)directory_phys;
+
+    for (uint32_t pd_index = 0; pd_index < PMM_PAGE_SIZE / 4; ++pd_index) {
+        uint32_t pde = directory[pd_index];
+        if (!(pde & PAGING_PAGE_PRESENT)) continue;
+
+        uint32_t table_phys = pde & 0xFFFFF000u;
+        uint32_t kernel_pde = paging_kernel_directory[pd_index];
+        uint32_t kernel_table_phys = kernel_pde & 0xFFFFF000u;
+
+        if ((kernel_pde & PAGING_PAGE_PRESENT) && table_phys == kernel_table_phys) {
+            /* Noch mit dem Kernel-Basis-Adressraum geteilte (nie
+               privatisierte) Tabelle - gehoert nicht exklusiv diesem
+               Adressraum, NICHT anfassen. */
+            continue;
+        }
+
+        /* Privatisierte Tabelle - kann geerbte UND eigene Eintraege
+           mischen (siehe Kommentar oben), daher jeden PTE einzeln gegen
+           die entsprechende Kernel-Tabelle an DERSELBEN Stelle pruefen. */
+        uint32_t *table = (uint32_t *)(uintptr_t)table_phys;
+        uint32_t *kernel_table = (kernel_pde & PAGING_PAGE_PRESENT)
+                                      ? (uint32_t *)(uintptr_t)kernel_table_phys
+                                      : 0;
+        for (uint32_t pt_index = 0; pt_index < PMM_PAGE_SIZE / 4; ++pt_index) {
+            uint32_t pte = table[pt_index];
+            if (!(pte & PAGING_PAGE_PRESENT)) continue;
+
+            uint32_t frame_phys = pte & 0xFFFFF000u;
+            if (kernel_table) {
+                uint32_t kernel_pte = kernel_table[pt_index];
+                if ((kernel_pte & PAGING_PAGE_PRESENT) && (kernel_pte & 0xFFFFF000u) == frame_phys) {
+                    continue; /* geerbter, weiterhin geteilter Rahmen - NICHT freigeben */
+                }
+            }
+            if (pmm_free_page(frame_phys) != 0) {
+                return -1; /* Inkonsistenz erkannt - sofort abbrechen, Rest bleibt bewusst als Leck bestehen */
+            }
+        }
+
+        if (pmm_free_page(table_phys) != 0) {
+            return -1;
+        }
+    }
+
+    return pmm_free_page(directory_phys);
+}
+
 int paging_map_page_into(uint32_t directory_phys, uint32_t virtual_page,
                           uint32_t physical_page, uint32_t flags) {
     uint32_t *directory = (uint32_t *)(uintptr_t)directory_phys;
