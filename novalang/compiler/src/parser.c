@@ -35,6 +35,13 @@ typedef struct NcParser {
        per "ret") interpretiert wird - siehe parse_return(). */
     const char *current_func_name;
     int       in_main;
+    /* v0.23 (siehe NOVALANG_SPEC_v0.23.md): waehrend des Parsens EINES
+       Funktionskoerpers 1, wenn diese Function "As Double" deklariert
+       (siehe parse_function()) - steuert in parse_return(), ob "Return"
+       eine DblExpr (XMM0) oder eine IntExpr (EAX) erwartet. Main kann
+       NIEMALS "As Double" deklarieren, bleibt also immer 0 waehrend
+       p->in_main. */
+    int       current_func_returns_double;
     /* v0.21 (siehe NOVALANG_SPEC_v0.21.md): verhindert verschachteltes
        "Try" (bewusste Grenze der einfachen Version, siehe parse_try()). */
     int       in_try;
@@ -113,6 +120,23 @@ static int lookup_var(NcParser *p, const char *name, uint32_t len) {
         }
     }
     return find_int_var(p, name, len);
+}
+
+/* v0.23 (siehe NOVALANG_SPEC_v0.23.md, Double-Funktionsparameter) -
+   GENAU wie lookup_var() oben, nur fuer dbl_var_* statt int_var_*:
+   erst gemangelt (Double-Parameter der aktuell geparsten Function),
+   dann auf den Klarnamen zurueckfallen (Modul-/Body-globale "Dim ...
+   As Double"-Variablen). */
+static int lookup_dbl_var(NcParser *p, const char *name, uint32_t len) {
+    if (p->current_func_name) {
+        char mangled[160];
+        int n = snprintf(mangled, sizeof(mangled), "%s.%.*s", p->current_func_name, (int)len, name);
+        if (n > 0 && (size_t)n < sizeof(mangled)) {
+            int idx = find_dbl_var(p, mangled, (uint32_t)n);
+            if (idx >= 0) return idx;
+        }
+    }
+    return find_dbl_var(p, name, len);
 }
 
 static void fail(NcParser *p, const char *msg);
@@ -502,7 +526,12 @@ static int try_parse_special_term(NcParser *p, int *out_is_peek, uint32_t *out_p
     return 0;
 }
 
-/* IntExpr := IntTerm (("+" | "-") IntTerm)*
+/* IntExpr := IntTerm (("+" | "-" | "*" | "/" | "%") IntTerm)* (v0.3,
+   "*"/"/"/"%" seit v0.25, siehe NOVALANG_SPEC_v0.25.md - "/" ist
+   Ganzzahldivision mit Abschneiden Richtung Null (x86 idiv-Semantik,
+   wie C), "%" der zugehoerige Rest (gleiches Vorzeichen wie der
+   Dividend). LINKS-NACH-RECHTS, OHNE Operator-Praezedenz (bewusst wie
+   DblExpr, siehe dessen Kommentar).
    IntTerm := IntLiteral | Ident | "AddressOf(...)" | "PeekInt(...)".
    Ident muss eine bereits per Dim definierte Integer-Variable sein.
    Anders als StringExpr NICHT compile-time ausgewertet - liefert eine
@@ -574,6 +603,9 @@ static NcIntTerm *parse_int_expr(NcParser *p) {
         if (p->failed) return NULL;
         if (p->cur.kind == TOK_PLUS) { op = '+'; advance(p); continue; }
         if (p->cur.kind == TOK_MINUS) { op = '-'; advance(p); continue; }
+        if (p->cur.kind == TOK_STAR) { op = '*'; advance(p); continue; }
+        if (p->cur.kind == TOK_SLASH) { op = '/'; advance(p); continue; }
+        if (p->cur.kind == TOK_PERCENT) { op = '%'; advance(p); continue; }
         break;
     }
     return head;
@@ -603,7 +635,52 @@ static NcDblTerm *parse_dbl_expr(NcParser *p) {
     for (;;) {
         NcDblTerm *term = (NcDblTerm *)calloc(1, sizeof(NcDblTerm));
         term->op = op;
-        if (p->cur.kind == TOK_FLOAT) {
+        if (is_ident(p, "ToDouble")) {
+            /* "ToDouble(IntExpr)" (v0.26, siehe NOVALANG_SPEC_v0.26.md) -
+               ECHTE cvtsi2sd-Hardwareinstruktion, die Umkehrung von
+               ToInt() (v0.22). ANDERS als Sqrt darf das Argument ein
+               BELIEBIGER IntExpr sein (nicht nur ein einzelner Wert). */
+            advance(p);
+            expect_kind(p, TOK_LPAREN, "'('");
+            if (p->failed) { free(term); return NULL; }
+            NcIntTerm *inner = parse_int_expr(p);
+            if (p->failed || !inner) { free(term); return NULL; }
+            expect_kind(p, TOK_RPAREN, "')'");
+            if (p->failed) { free(term); return NULL; }
+            term->is_to_double = 1;
+            term->to_double_expr = inner;
+        } else if (is_ident(p, "Sqrt")) {
+            /* "Sqrt(Literal|Variable)" (v0.24, siehe NOVALANG_SPEC_v0.24.md)
+               - ECHTE sqrtsd-Hardwareinstruktion (siehe codegen_x86.c
+               emit_dbl_expr()). Bewusst NUR ein einzelner Wert als
+               Argument, KEIN verschachtelter Ausdruck - "Sqrt(a*a+b*b)"
+               braucht einen Dim-Zwischenschritt (siehe Spec). */
+            advance(p);
+            expect_kind(p, TOK_LPAREN, "'('");
+            if (p->failed) { free(term); return NULL; }
+            if (p->cur.kind == TOK_FLOAT) {
+                term->is_var = 0;
+                term->literal = p->cur.float_val;
+                advance(p);
+            } else if (p->cur.kind == TOK_INT) {
+                term->is_var = 0;
+                term->literal = (double)p->cur.int_val;
+                advance(p);
+            } else if (p->cur.kind == TOK_IDENT) {
+                int idx = lookup_dbl_var(p, p->cur.text, p->cur.len);
+                if (idx < 0) { fail(p, "unbekannte Double-Variable (Sqrt-Argument)"); free(term); return NULL; }
+                term->is_var = 1;
+                term->var_index = (uint32_t)idx;
+                advance(p);
+            } else {
+                fail(p, "Gleitkommaliteral, Ganzzahlliteral oder Double-Variable erwartet (Sqrt-Argument)");
+                free(term);
+                return NULL;
+            }
+            expect_kind(p, TOK_RPAREN, "')'");
+            if (p->failed) { free(term); return NULL; }
+            term->is_sqrt = 1;
+        } else if (p->cur.kind == TOK_FLOAT) {
             term->is_var = 0;
             term->literal = p->cur.float_val;
             advance(p);
@@ -612,13 +689,13 @@ static NcDblTerm *parse_dbl_expr(NcParser *p) {
             term->literal = (double)p->cur.int_val;
             advance(p);
         } else if (p->cur.kind == TOK_IDENT) {
-            int idx = find_dbl_var(p, p->cur.text, p->cur.len);
-            if (idx < 0) { fail(p, "unbekannte Double-Variable (nicht per 'Dim ... As Double' definiert)"); free(term); return NULL; }
+            int idx = lookup_dbl_var(p, p->cur.text, p->cur.len);
+            if (idx < 0) { fail(p, "unbekannte Double-Variable (nicht per 'Dim ... As Double' definiert, und kein Double-Parameter)"); free(term); return NULL; }
             term->is_var = 1;
             term->var_index = (uint32_t)idx;
             advance(p);
         } else {
-            fail(p, "Gleitkommaliteral, Ganzzahlliteral oder Double-Variable erwartet");
+            fail(p, "Gleitkommaliteral, Ganzzahlliteral, Double-Variable oder Sqrt(...) erwartet");
             free(term);
             return NULL;
         }
@@ -714,7 +791,12 @@ static NcStmt *parse_writeline(NcParser *p) {
    YIELD-Schleife, siehe codegen_x86.c, Rueckgabewert wird NICHT
    kodiert). In jeder ANDEREN Function: "Return" IntExpr NEWLINE
    (STMT_FUNC_RETURN - echter Funktionsrueckgabewert in EAX, echtes
-   "ret"). */
+   "ret") - ODER, seit v0.23 (siehe NOVALANG_SPEC_v0.23.md), wenn die
+   umschliessende Function "As Double" deklariert (p->current_func_
+   returns_double, von parse_function() VOR dem Body gesetzt): "Return"
+   DblExpr NEWLINE (XMM0 statt EAX, echtes "ret"). Main selbst kann
+   NIEMALS "As Double" deklarieren (siehe parse_function()), der
+   p->in_main-Zweig oben bleibt daher unveraendert Integer-only. */
 static NcStmt *parse_return(NcParser *p) {
     advance(p); /* "Return" */
     if (p->in_main) {
@@ -727,6 +809,19 @@ static NcStmt *parse_return(NcParser *p) {
         NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
         st->kind = STMT_RETURN;
         st->int_arg = val;
+        return st;
+    }
+
+    if (p->current_func_returns_double) {
+        NcDblTerm *dexpr = parse_dbl_expr(p);
+        if (p->failed || !dexpr) return NULL;
+        expect_kind(p, TOK_NEWLINE, "Zeilenende");
+        if (p->failed) return NULL;
+
+        NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+        st->kind = STMT_FUNC_RETURN;
+        st->return_is_double = 1;
+        st->return_dexpr = dexpr;
         return st;
     }
 
@@ -989,20 +1084,48 @@ static NcStmt *parse_assign_syscall(NcParser *p, int target_idx) {
    ...)" - Aufruf einer anderen, bereits bekannten Function (echtes
    "call rel32"/"ret", siehe codegen_x86.c). Arguments nutzen dieselbe
    eingeschraenkte SysArg-Grammatik wie SysCall(...) (Literal/Variable/
-   AddressOf/Peek, kein verschachtelter Ausdruck). */
-static NcStmt *parse_call(NcParser *p, int target_idx) {
+   AddressOf/Peek, kein verschachtelter Ausdruck) - v0.23 ERGAENZT um
+   Double-Argumente (siehe NOVALANG_SPEC_v0.23.md): ein Gleitkomma-
+   literal (TOK_FLOAT) ODER eine bereits bekannte Double-Variable wird
+   OHNE Kenntnis der Callee-Signatur als Double-Argument erkannt (die
+   Callee-Function ist beim Parsen von Main's Aufrufen typischerweise
+   noch nicht vollstaendig geparst, nur per Namen vorab bekannt - siehe
+   all_func_names-Kommentar oben) - der Parser verlaesst sich bewusst
+   darauf, dass Aufrufer und Callee an dieser Position uebereinstimmen
+   (keine Signaturpruefung in dieser Version, wie schon bei Arity, siehe
+   emit_stmt_list()). target_is_double waehlt, ob der Rueckgabewert (bei
+   1: XMM0/movsd in einen Double-Slot, bei 0: EAX wie bisher) geschrieben
+   wird - target_idx indiziert dann dbl_var_* statt int_var_*. */
+static NcStmt *parse_call(NcParser *p, int target_idx, int target_is_double) {
     int func_idx = find_function_any(p, p->cur.text, p->cur.len);
     advance(p); /* Funktionsname */
     expect_kind(p, TOK_LPAREN, "'('");
     if (p->failed) return NULL;
 
     NcSysArg args[8];
+    NcDblArg dargs[8];
+    int arg_is_double[8];
     memset(args, 0, sizeof(args));
+    memset(dargs, 0, sizeof(dargs));
+    memset(arg_is_double, 0, sizeof(arg_is_double));
     uint32_t arg_count = 0;
     if (p->cur.kind != TOK_RPAREN) {
         for (;;) {
             if (arg_count >= 8u) { fail(p, "zu viele Argumente (v0.9-Limit 8)"); return NULL; }
-            if (parse_sys_arg(p, &args[arg_count]) != 0) return NULL;
+            if (p->cur.kind == TOK_FLOAT) {
+                arg_is_double[arg_count] = 1;
+                dargs[arg_count].is_var = 0;
+                dargs[arg_count].literal = p->cur.float_val;
+                advance(p);
+            } else if (p->cur.kind == TOK_IDENT && lookup_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
+                int didx = lookup_dbl_var(p, p->cur.text, p->cur.len);
+                arg_is_double[arg_count] = 1;
+                dargs[arg_count].is_var = 1;
+                dargs[arg_count].var_index = (uint32_t)didx;
+                advance(p);
+            } else {
+                if (parse_sys_arg(p, &args[arg_count]) != 0) return NULL;
+            }
             arg_count++;
             if (p->cur.kind == TOK_COMMA) { advance(p); continue; }
             break;
@@ -1016,8 +1139,13 @@ static NcStmt *parse_call(NcParser *p, int target_idx) {
     NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
     st->kind = STMT_ASSIGN_CALL;
     st->assign_var_index = (uint32_t)target_idx;
+    st->assign_is_double = target_is_double;
     st->call_func_index = (uint32_t)func_idx;
-    for (uint32_t i = 0; i < arg_count; ++i) st->call_args[i] = args[i];
+    for (uint32_t i = 0; i < arg_count; ++i) {
+        st->call_args[i] = args[i];
+        st->call_dbl_args[i] = dargs[i];
+        st->call_arg_is_double[i] = arg_is_double[i];
+    }
     st->call_arg_count = arg_count;
     return st;
 }
@@ -1037,7 +1165,7 @@ static NcStmt *parse_assign(NcParser *p) {
 
     if (is_ident(p, "SysCall")) return parse_assign_syscall(p, idx);
     if (p->cur.kind == TOK_IDENT && find_function_any(p, p->cur.text, p->cur.len) >= 0) {
-        return parse_call(p, idx);
+        return parse_call(p, idx, 0);
     }
     if (is_ident(p, "ToInt")) {
         /* "x = ToInt(DblExpr)" (v0.22, siehe NOVALANG_SPEC_v0.22.md) -
@@ -1080,10 +1208,17 @@ static NcStmt *parse_assign(NcParser *p) {
    dieser Version (siehe ast.h dbl_var_*-Kommentar), daher anders als
    parse_assign() keine Const-Schreibschutzpruefung noetig. */
 static NcStmt *parse_assign_dbl(NcParser *p) {
-    int idx = find_dbl_var(p, p->cur.text, p->cur.len);
+    int idx = lookup_dbl_var(p, p->cur.text, p->cur.len);
     advance(p); /* Ident */
     expect_kind(p, TOK_EQUALS, "'='");
     if (p->failed) return NULL;
+    /* v0.23 (siehe NOVALANG_SPEC_v0.23.md): "y = FuncName(...)", wobei
+       FuncName eine Double zurueckgibt (XMM0 statt EAX, siehe
+       parse_call()/emit_stmt_list()) - dieselbe Erkennung wie in
+       parse_assign() fuer den Integer-Fall. */
+    if (p->cur.kind == TOK_IDENT && find_function_any(p, p->cur.text, p->cur.len) >= 0) {
+        return parse_call(p, idx, 1);
+    }
     NcDblTerm *expr = parse_dbl_expr(p);
     if (p->failed || !expr) return NULL;
     expect_kind(p, TOK_NEWLINE, "Zeilenende");
@@ -1272,7 +1407,7 @@ static void parse_dim(NcParser *p, NcStmt **out_init_stmt) {
         if (p->failed || !expr) { free(name); return; }
         expect_kind(p, TOK_NEWLINE, "Zeilenende");
         if (p->failed) { free(name); return; }
-        if (p->mod->dbl_var_count >= 32u) { fail(p, "zu viele Double-Variablen (v0.22-Limit 32)"); free(name); return; }
+        if (p->mod->dbl_var_count >= 128u) { fail(p, "zu viele Double-Variablen (v0.26-Limit 128)"); free(name); return; }
         uint32_t didx = p->mod->dbl_var_count;
         p->mod->dbl_var_names[didx] = name;
         p->mod->dbl_var_initial[didx] = 0.0;
@@ -1332,7 +1467,7 @@ static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop, int allow_catch
             skip_newlines(p);
             continue;
         }
-        if (p->cur.kind == TOK_IDENT && find_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
+        if (p->cur.kind == TOK_IDENT && lookup_dbl_var(p, p->cur.text, p->cur.len) >= 0) {
             NcStmt *st = parse_assign_dbl(p);
             if (p->failed) return head;
             if (tail) tail->next = st; else head = st;
@@ -1383,9 +1518,10 @@ static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop, int allow_catch
     return head;
 }
 
-/* FunctionDecl (v0.9, siehe NOVALANG_SPEC_v0.9.md): "Function" Ident
-   "(" (Ident "As" "Integer" ("," Ident "As" "Integer")*)? ")" "As"
-   "Int32" NEWLINE Statement* "End" "Function" NEWLINE.
+/* FunctionDecl (v0.9, erweitert v0.23 siehe NOVALANG_SPEC_v0.23.md):
+   "Function" Ident "(" (Ident "As" ("Integer"|"Double") ("," ...)*)? ")"
+   "As" ("Int32"|"Double") NEWLINE Statement* "End" "Function" NEWLINE.
+   Main MUSS "Int32" bleiben.
    is_first_in_module == 1 erzwingt, dass dies "Main" ist (Main MUSS die
    erste Function im Module sein - haelt entry_offset=0 trivial, siehe
    codegen_x86.c). Jeder Parameter wird wie eine "Dim ... As Integer"-
@@ -1418,18 +1554,36 @@ static NcFunction *parse_function(NcParser *p, int is_first_in_module) {
             advance(p);
             expect_kind(p, TOK_KW_AS, "'As'");
             if (p->failed) { p->current_func_name = NULL; return fn; }
-            if (!is_ident(p, "Integer")) { fail(p, "'Integer' erwartet (einzig unterstuetzter Parametertyp)"); p->current_func_name = NULL; return fn; }
-            advance(p);
+            /* v0.23 (siehe NOVALANG_SPEC_v0.23.md): Parametertyp ist
+               "Integer" (unveraendert, int_var_*) ODER NEU "Double"
+               (dbl_var_*) - fn->param_is_double[i] merkt sich, welche
+               Tabelle param_var_index[i] indiziert. */
+            int is_double_param;
+            if (is_ident(p, "Double")) { is_double_param = 1; advance(p); }
+            else if (is_ident(p, "Integer")) { is_double_param = 0; advance(p); }
+            else { fail(p, "'Integer' oder 'Double' erwartet (Parametertyp)"); p->current_func_name = NULL; return fn; }
             if (n <= 0 || (size_t)n >= sizeof(pname)) { fail(p, "Parametername zu lang"); p->current_func_name = NULL; return fn; }
-            if (p->mod->int_var_count >= 64u) { fail(p, "zu viele Integer-Variablen (v0.3-Limit 64)"); p->current_func_name = NULL; return fn; }
             if (fn->param_count >= 8u) { fail(p, "zu viele Parameter (v0.9-Limit 8)"); p->current_func_name = NULL; return fn; }
-            char *pname_dup = (char *)malloc((size_t)n + 1);
-            memcpy(pname_dup, pname, (size_t)n + 1);
-            uint32_t var_idx = p->mod->int_var_count;
-            p->mod->int_var_names[var_idx] = pname_dup;
-            p->mod->int_var_initial[var_idx] = 0;
-            p->mod->int_var_count++;
+            uint32_t var_idx;
+            if (is_double_param) {
+                if (p->mod->dbl_var_count >= 128u) { fail(p, "zu viele Double-Variablen (v0.26-Limit 128)"); p->current_func_name = NULL; return fn; }
+                char *pname_dup = (char *)malloc((size_t)n + 1);
+                memcpy(pname_dup, pname, (size_t)n + 1);
+                var_idx = p->mod->dbl_var_count;
+                p->mod->dbl_var_names[var_idx] = pname_dup;
+                p->mod->dbl_var_initial[var_idx] = 0.0;
+                p->mod->dbl_var_count++;
+            } else {
+                if (p->mod->int_var_count >= 64u) { fail(p, "zu viele Integer-Variablen (v0.3-Limit 64)"); p->current_func_name = NULL; return fn; }
+                char *pname_dup = (char *)malloc((size_t)n + 1);
+                memcpy(pname_dup, pname, (size_t)n + 1);
+                var_idx = p->mod->int_var_count;
+                p->mod->int_var_names[var_idx] = pname_dup;
+                p->mod->int_var_initial[var_idx] = 0;
+                p->mod->int_var_count++;
+            }
             fn->param_var_index[fn->param_count] = var_idx;
+            fn->param_is_double[fn->param_count] = is_double_param;
             fn->param_count++;
             if (p->cur.kind == TOK_COMMA) { advance(p); continue; }
             break;
@@ -1438,15 +1592,34 @@ static NcFunction *parse_function(NcParser *p, int is_first_in_module) {
     expect_kind(p, TOK_RPAREN, "')'");
     expect_kind(p, TOK_KW_AS, "'As'");
     if (p->failed) { p->current_func_name = NULL; return fn; }
-    if (!is_ident(p, "Int32")) { fail(p, "'Int32' erwartet (kein anderer Rueckgabetyp unterstuetzt)"); p->current_func_name = NULL; return fn; }
-    advance(p);
+    /* v0.23: Rueckgabetyp ist "Int32" (unveraendert) ODER NEU "Double".
+       Main MUSS "Int32" bleiben (ihr "Return" kennt sowieso nur ein
+       Literal, siehe parse_return() - "As Double" fuer Main waere
+       bedeutungslos und wird deshalb abgelehnt statt stillschweigend
+       ignoriert). */
+    int fn_returns_double;
+    if (is_ident(p, "Double")) {
+        if (is_main) { fail(p, "'Main' muss 'Int32' zurueckgeben (kein 'Double')"); p->current_func_name = NULL; return fn; }
+        fn_returns_double = 1;
+        advance(p);
+    } else if (is_ident(p, "Int32")) {
+        fn_returns_double = 0;
+        advance(p);
+    } else {
+        fail(p, "'Int32' oder 'Double' erwartet (Rueckgabetyp)");
+        p->current_func_name = NULL;
+        return fn;
+    }
+    fn->returns_double = fn_returns_double;
     expect_kind(p, TOK_NEWLINE, "Zeilenende");
     if (p->failed) { p->current_func_name = NULL; return fn; }
     skip_newlines(p);
 
     p->in_main = is_main;
+    p->current_func_returns_double = fn_returns_double;
     fn->body = parse_stmt_list(p, 0, 0);
     p->current_func_name = NULL;
+    p->current_func_returns_double = 0;
     if (p->failed) return fn;
 
     expect_kind(p, TOK_KW_END, "'End'");

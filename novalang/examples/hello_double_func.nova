@@ -1,0 +1,29 @@
+' "Hello Double Func" - v0.23-Beweisprogramm (siehe NOVALANG_SPEC_v0.23.md):
+' beweist ECHTE Double-Funktionsparameter und Double-Rueckgabewerte
+' (Square(x As Double) As Double - XMM0-Parameteruebergabe per
+' Parameter-Slot, XMM0-Rueckgabe, echtes "ret") - das Fundament fuer
+' Math-Functions wie Sqrt/Pow/Sin/Cos, die Double-Parameter/-Rueckgabe
+' brauchen.
+'
+' result = Square(2.5) = 6.25, ToInt(result) = 6 (Abschneiden Richtung
+' Null) - ueber die bestehende If/WriteLine-Maschinerie bewiesen.
+Module HelloDoubleFunc
+
+Function Main() As Int32
+    Dim result As Double = 0.0
+    result = Square(2.5)
+    Dim truncated As Integer = 0
+    truncated = ToInt(result)
+    If truncated = 6 Then
+        Console.WriteLine("double function call is correct")
+    Else
+        Console.WriteLine("double function call is WRONG")
+    End If
+    Return 0
+End Function
+
+Function Square(x As Double) As Double
+    Return x * x
+End Function
+
+End Module

@@ -1,0 +1,146 @@
+' NumberTheory.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Zahlentheorie" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 10 - EIGENE Datei pro Funktionsgruppe).
+'
+' Nutzt die ECHTE Ganzzahl-Multiplikation/-Division/-Modulo (NovaLang
+' v0.25, siehe NOVALANG_SPEC_v0.25.md). Installiert unter
+' /System/libary/standart/Math/NumberTheory.nlm.
+'
+' WICHTIG (siehe NOVALANG_SPEC_v0.9.md/parser.c): "Dim"-Variablen sind
+' NICHT pro Function gescopt, sondern UNGEMANGELT auf Modulebene
+' registriert (nur Parameter werden gemangelt) - jeder Name innerhalb
+' dieser Datei muss deshalb MODULWEIT eindeutig sein, auch wenn er nur
+' innerhalb einer Function benutzt wird (daher die funktionsspezifischen
+' Praefixe wie "gcdX"/"factResult" statt schlichter "x"/"result").
+'
+' Aus Abschnitt 10 der Spezifikation BEWUSST NOCH NICHT enthalten (echte
+' fehlende Grundlage, nicht als Dummy nachgebaut):
+'   - Binomial, Permutation: Factorial(n) ueberlaeuft (32 Bit) schon bei
+'     kleinem n, bevor die Division den Ueberlauf wieder aufhebt - eine
+'     ehrliche Implementierung braucht eine inkrementelle, ueberlauf-
+'     sichere Formel statt n!/(k!(n-k)!) direkt - eigener Baustein.
+'   - NextPrime: braucht IsPrime in einer Schleife mit unbestimmter
+'     Laufzeit - fuer sich genommen einfach, aber bewusst zuerst
+'     zurueckgestellt, um diesen Baustein klein zu halten.
+' IsPowerOfTwo/NextPowerOfTwo/PreviousPowerOfTwo nutzen Division/
+' Multiplikation mit 2 (NovaLang kennt noch KEINE Bitoperationen) -
+' korrekt, nur nicht bit-trick-optimiert.
+Module NumberTheory
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' GCD(a, b): groesster gemeinsamer Teiler (euklidischer Algorithmus).
+    Function GCD(a As Integer, b As Integer) As Int32
+        Dim gcdX As Integer = 0
+        gcdX = a
+        Dim gcdY As Integer = 0
+        gcdY = b
+        Dim gcdR As Integer = 0
+        While gcdY <> 0
+            gcdR = gcdX % gcdY
+            gcdX = gcdY
+            gcdY = gcdR
+        End While
+        Return gcdX
+    End Function
+
+    ' LCM(a, b): kleinstes gemeinsames Vielfaches.
+    Function LCM(a As Integer, b As Integer) As Int32
+        Dim lcmG As Integer = 0
+        lcmG = GCD(a, b)
+        Dim lcmQ As Integer = 0
+        lcmQ = a / lcmG
+        Dim lcmResult As Integer = 0
+        lcmResult = lcmQ * b
+        Return lcmResult
+    End Function
+
+    ' Factorial(n): Fakultaet.
+    Function Factorial(n As Integer) As Int32
+        Dim factResult As Integer = 1
+        Dim factI As Integer = 1
+        While factI <= n
+            factResult = factResult * factI
+            factI = factI + 1
+        End While
+        Return factResult
+    End Function
+
+    ' IsPrime(n): Primzahlpruefung (Probedivision).
+    Function IsPrime(n As Integer) As Int32
+        If n < 2 Then
+            Return 0
+        End If
+        Dim primeI As Integer = 2
+        Dim primeR As Integer = 0
+        While primeI < n
+            primeR = n % primeI
+            If primeR = 0 Then
+                Return 0
+            End If
+            primeI = primeI + 1
+        End While
+        Return 1
+    End Function
+
+    ' Fibonacci(n): n-te Fibonacci-Zahl (iterativ, n >= 0).
+    Function Fibonacci(n As Integer) As Int32
+        If n <= 0 Then
+            Return 0
+        End If
+        If n = 1 Then
+            Return 1
+        End If
+        Dim fibA As Integer = 0
+        Dim fibB As Integer = 1
+        Dim fibI As Integer = 2
+        Dim fibTemp As Integer = 0
+        While fibI <= n
+            fibTemp = fibA + fibB
+            fibA = fibB
+            fibB = fibTemp
+            fibI = fibI + 1
+        End While
+        Return fibB
+    End Function
+
+    ' IsPowerOfTwo(n): prueft, ob n eine Zweierpotenz ist (n > 0).
+    Function IsPowerOfTwo(n As Integer) As Int32
+        If n <= 0 Then
+            Return 0
+        End If
+        Dim powX As Integer = 0
+        powX = n
+        Dim powR As Integer = 0
+        While powX > 1
+            powR = powX % 2
+            If powR <> 0 Then
+                Return 0
+            End If
+            powX = powX / 2
+        End While
+        Return 1
+    End Function
+
+    ' NextPowerOfTwo(n): naechste Zweierpotenz >= n (n >= 0).
+    Function NextPowerOfTwo(n As Integer) As Int32
+        Dim nxtP As Integer = 1
+        While nxtP < n
+            nxtP = nxtP * 2
+        End While
+        Return nxtP
+    End Function
+
+    ' PreviousPowerOfTwo(n): vorherige Zweierpotenz <= n (n >= 1).
+    Function PreviousPowerOfTwo(n As Integer) As Int32
+        Dim prevP As Integer = 1
+        Dim prevNextP As Integer = 0
+        prevNextP = prevP * 2
+        While prevNextP <= n
+            prevP = prevNextP
+            prevNextP = prevP * 2
+        End While
+        Return prevP
+    End Function
+End Module

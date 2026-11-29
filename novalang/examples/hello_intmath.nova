@@ -1,0 +1,34 @@
+' "Hello IntMath" - v0.25-Beweisprogramm (siehe NOVALANG_SPEC_v0.25.md):
+' beweist ECHTE Ganzzahl-Multiplikation/-Division/-Modulo (imul/idiv),
+' vorher gab es fuer Integer NUR +/- Ketten.
+'
+' a=17, b=5: c=a*b=85, d=a/b=3 (Abschneiden Richtung Null), e=a%b=2.
+Module HelloIntMath
+
+Function Main() As Int32
+    Dim a As Integer = 17
+    Dim b As Integer = 5
+    Dim c As Integer = 0
+    c = a * b
+    Dim d As Integer = 0
+    d = a / b
+    Dim e As Integer = 0
+    e = a % b
+
+    If c = 85 Then
+        If d = 3 Then
+            If e = 2 Then
+                Console.WriteLine("integer mul div mod is correct")
+            Else
+                Console.WriteLine("integer mul div mod is WRONG (mod)")
+            End If
+        Else
+            Console.WriteLine("integer mul div mod is WRONG (div)")
+        End If
+    Else
+        Console.WriteLine("integer mul div mod is WRONG (mul)")
+    End If
+    Return 0
+End Function
+
+End Module

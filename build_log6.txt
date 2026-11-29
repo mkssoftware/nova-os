@@ -1,0 +1,108 @@
+﻿-- Math unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Generiere stdlib_blobs.generated.c/.h (1 Bibliothek(en)) --
+-- C:\recoverboot\nova-os\kernel\newkernel\stdlib_blobs.generated.c / C:\recoverboot\nova-os\kernel\newkernel\stdlib_blobs.generated.h geschrieben --
+=== Standardbibliothek(en) unveraendert (nur generierte Datei aktualisiert): Math ===
+-- Math\Angles unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Basic unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Constants unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\NumberTheory unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Percentage unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Powers unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Rounding unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Trigonometry unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Generiere nova_stdlib_blobs.generated.c/.h (8 Modul(e)) --
+-- C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.c / C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.h geschrieben --
+=== Nova Standard Library unveraendert (nur generierte Datei aktualisiert): 8 Modul(e) ===
+=== NovaOS Build: Debug ===
+-- Compiliere C-Quellen (Debug) --
+powershell : C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:437:13: warning: 'desktop_icon_draw' defined but 
+not used [-Wunused-function]
+In Zeile:1 Zeichen:329
++ ... ot\nova-os; powershell -NoProfile -File .\scripts\build-novaos.ps1 -C ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (C:\recoverboot\...nused-function]:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  437 | static void desktop_icon_draw(uint32_t slot) {
+      |             ^~~~~~~~~~~~~~~~~
+C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:381:13: warning: 'start_menu_draw' defined but not used 
+[-Wunused-function]
+  381 | static void start_menu_draw(void) {
+      |             ^~~~~~~~~~~~~~~
+In function 'thermal_get_cooling_actions',
+    inlined from 'thermal_manager_self_test' at C:\recoverboot\nova-os\kernel\newkernel\thermal.c:252:9:
+C:\recoverboot\nova-os\kernel\newkernel\thermal.c:235:23: warning: array subscript 65535 is above array bounds of 
+'thermal_zone_t[4]' [-Warray-bounds=]
+  235 |     return therm_zones[zone_id].cooling_actions;
+      |            ~~~~~~~~~~~^~~~~~~~~
+C:\recoverboot\nova-os\kernel\newkernel\thermal.c: In function 'thermal_manager_self_test':
+C:\recoverboot\nova-os\kernel\newkernel\thermal.c:38:23: note: while referencing 'therm_zones'
+   38 | static thermal_zone_t therm_zones[THERM_ZONE_CAPACITY];
+      |                       ^~~~~~~~~~~
+-- Assembliere ASM-Module (Debug) --
+-- Linke Kernel (Debug) --
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/4: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/20: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/33: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/49: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/60: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/72: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/84: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/98: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/114: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:.text: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:/129: section below image base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:.rdata: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:.data: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Debug\Kernel\obj\kernel.elf32:.bss: section below image base
+-- Ermittle .bss-Groesse (Debug) --
+   .bss = 0x004ffa20 = 5241376 Bytes
+-- Baue NKI-Image (Debug) --
+ELF32: 820964 Bytes (p_filesz), p_memsz=0x005C7104 (inkl. 5241376 Bytes .bss), PT_LOAD 0x00100000, Entry 0x00100000, Build-ID 89E227427656B9961A5470E3290ED577043AEC03
+NKI v2: 820964 Bytes Payload (unkomprimiert), CRC32 1FB2ABD4, DevSign scheme=1 CRC-XOR dev_mac=51FDFD90
+-- Kopiere Bootloader/System-Artefakte (Debug) --
+-- Baue UEFI-Bootimage (Debug) --
+UEFI-IMG: C:\recoverboot\nova-os\build\Debug\Bootimages\nova-uefi.img
+Groesse: 83902976 Bytes
+ESP: FAT32 / GPT
+BOOTX64.EFI: 565454 Bytes
+NOVA.NKI: 821092 Bytes
+NovaFS: LBA 131072-163839, 16777216 Bytes aus C:\recoverboot\nova-os\build\Debug\Bootimages\nova-uefi.img (bestehende Partition uebernommen)
+=== Debug fertig: C:\recoverboot\nova-os\build\Debug\Bootimages\nova-uefi.img ===
+=== NovaOS Build: Release ===
+-- Compiliere C-Quellen (Release) --
+C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:437:13: warning: 'desktop_icon_draw' defined but not used 
+[-Wunused-function]
+  437 | static void desktop_icon_draw(uint32_t slot) {
+      |             ^~~~~~~~~~~~~~~~~
+C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:381:13: warning: 'start_menu_draw' defined but not used 
+[-Wunused-function]
+  381 | static void start_menu_draw(void) {
+      |             ^~~~~~~~~~~~~~~
+-- Assembliere ASM-Module (Release) --
+-- Linke Kernel (Release) --
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Release\Kernel\obj\kernel.elf32:.text: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Release\Kernel\obj\kernel.elf32:.rdata: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Release\Kernel\obj\kernel.elf32:.data: section below image 
+base
+C:\msys64\mingw32\bin\ld.exe: C:\recoverboot\nova-os\build\Release\Kernel\obj\kernel.elf32:.bss: section below image 
+base
+-- Ermittle .bss-Groesse (Release) --
+   .bss = 0x004ff300 = 5239552 Bytes
+-- Baue NKI-Image (Release) --
+ELF32: 672000 Bytes (p_filesz), p_memsz=0x005A2400 (inkl. 5239552 Bytes .bss), PT_LOAD 0x00100000, Entry 0x00100000, Build-ID 79B932F57C92FFD79C92793ABAD0D7972930BCBB
+NKI v2: 672000 Bytes Payload (unkomprimiert), CRC32 5583C5FF, DevSign scheme=1 CRC-XOR dev_mac=1BCC93BB
+-- Kopiere Bootloader/System-Artefakte (Release) --
+-- Baue UEFI-Bootimage (Release) --
+UEFI-IMG: C:\recoverboot\nova-os\build\Release\Bootimages\nova-uefi.img
+Groesse: 83902976 Bytes
+ESP: FAT32 / GPT
+BOOTX64.EFI: 565454 Bytes
+NOVA.NKI: 672128 Bytes
+NovaFS: LBA 131072-163839, 16777216 Bytes aus C:\recoverboot\nova-os\build\Release\Bootimages\nova-uefi.img (bestehende Partition uebernommen)
+=== Release fertig: C:\recoverboot\nova-os\build\Release\Bootimages\nova-uefi.img ===

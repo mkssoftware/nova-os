@@ -1,0 +1,236 @@
+' "Hello Trig Wrap" - Beweisprogramm fuer die NEUE WrapToPi()-
+' Argumentbereichsreduktion in Nova.Math/Trigonometry.nova (siehe
+' toolchain/nova-stdlib/src/Math/Trigonometry.nova): beweist, dass
+' Sin/Cos jetzt fuer BELIEBIG GROSSE x korrekt bleiben, nicht nur
+' |x| bis knapp ueber Pi wie vorher.
+'
+' Testfaelle (per periodischer Identitaet exakt vorhersagbar, siehe
+' Kommentare am jeweiligen Aufruf):
+' 1) Sin(Pi/2 + 4*Pi) muss WrapToPi-reduziert exakt Pi/2 ergeben ->
+'    identischer Taylor-Trunkierungsfehler wie beim bereits bestehenden
+'    hello_trig.nova-Test: *1000 ToInt = 999 (NICHT 1000, siehe dort).
+' 2) Cos(10*Pi) muss exakt zu 0.0 reduzieren -> Taylor bei x=0 ist EXAKT
+'    1.0 -> *1000 ToInt = 1000.
+' 3) Sin(-Pi/2 - 4*Pi) muss exakt zu -Pi/2 reduzieren -> Sin ist eine
+'    ungerade Funktion (nur ungerade Potenzen von x in der Reihe), das
+'    Ergebnis ist exakt das Negative von Testfall 1 -> *1000 ToInt = -999
+'    (Truncate Richtung Null, nicht -1000).
+' 4) Sin(1000.0) OHNE Bereichsreduktion wuerde durch die x^15-Potenz
+'    (1000^15) voellig entgleisen - MIT WrapToPi() bleibt das Ergebnis
+'    im gueltigen Sinus-Wertebereich. Beweis per Begrenzungs-Check
+'    (-1000 <= *1000 ToInt <= 1000) statt eines exakten Werts.
+Module HelloTrigWrap
+
+Function Main() As Int32
+    Dim piVal As Double = 3.14159265358979323846
+    Dim twoPiVal As Double = 6.283185307179586
+    Dim fourPiVal As Double = 0.0
+    fourPiVal = 4.0 * piVal
+    Dim tenPiVal As Double = 0.0
+    tenPiVal = 10.0 * piVal
+    Dim halfPiVal As Double = 0.0
+    halfPiVal = piVal / 2.0
+
+    ' Testfall 1: Sin(Pi/2 + 4*Pi)
+    Dim arg1 As Double = 0.0
+    arg1 = halfPiVal + fourPiVal
+    Dim sin1 As Double = 0.0
+    sin1 = Sin(arg1)
+    Dim sin1Scaled As Double = 0.0
+    sin1Scaled = sin1 * 1000.0
+    Dim sin1Int As Integer = 0
+    sin1Int = ToInt(sin1Scaled)
+
+    ' Testfall 2: Cos(10*Pi)
+    Dim cos2 As Double = 0.0
+    cos2 = Cos(tenPiVal)
+    Dim cos2Scaled As Double = 0.0
+    cos2Scaled = cos2 * 1000.0
+    Dim cos2Int As Integer = 0
+    cos2Int = ToInt(cos2Scaled)
+
+    ' Testfall 3: Sin(-Pi/2 - 4*Pi)
+    Dim negHalfPiVal As Double = 0.0
+    negHalfPiVal = 0.0 - halfPiVal
+    Dim negFourPiVal As Double = 0.0
+    negFourPiVal = 0.0 - fourPiVal
+    Dim arg3 As Double = 0.0
+    arg3 = negHalfPiVal + negFourPiVal
+    Dim sin3 As Double = 0.0
+    sin3 = Sin(arg3)
+    Dim sin3Scaled As Double = 0.0
+    sin3Scaled = sin3 * 1000.0
+    Dim sin3Int As Integer = 0
+    sin3Int = ToInt(sin3Scaled)
+
+    ' Testfall 4: Sin(1000.0) - Begrenzungs-Check
+    Dim arg4 As Double = 1000.0
+    Dim sin4 As Double = 0.0
+    sin4 = Sin(arg4)
+    Dim sin4Scaled As Double = 0.0
+    sin4Scaled = sin4 * 1000.0
+    Dim sin4Int As Integer = 0
+    sin4Int = ToInt(sin4Scaled)
+    Dim negThousand As Integer = 0
+    negThousand = 0 - 1000
+
+    If sin1Int = 999 Then
+        If cos2Int = 1000 Then
+            Dim negNineNineNine As Integer = 0
+            negNineNineNine = 0 - 999
+            If sin3Int = negNineNineNine Then
+                If sin4Int < 1001 Then
+                    If sin4Int > negThousand Then
+                        Console.WriteLine("trig range reduction is correct")
+                    Else
+                        Console.WriteLine("trig range reduction is WRONG (bound low)")
+                    End If
+                Else
+                    Console.WriteLine("trig range reduction is WRONG (bound high)")
+                End If
+            Else
+                Console.WriteLine("trig range reduction is WRONG (sin3)")
+            End If
+        Else
+            Console.WriteLine("trig range reduction is WRONG (cos2)")
+        End If
+    Else
+        Console.WriteLine("trig range reduction is WRONG (sin1)")
+    End If
+    Return 0
+End Function
+
+Function WrapToPi(x As Double) As Double
+    Dim wTwoPi As Double = 6.283185307179586
+    Dim wQuotient As Double = 0.0
+    wQuotient = x / wTwoPi
+    Dim wShifted As Double = 0.0
+    wShifted = wQuotient + 0.5
+    Dim wIntVal As Integer = 0
+    wIntVal = ToInt(wShifted)
+    Dim wTruncD As Double = 0.0
+    wTruncD = ToDouble(wIntVal)
+    Dim wFrac As Double = 0.0
+    wFrac = wShifted - wTruncD
+    Dim wFracScaled As Double = 0.0
+    wFracScaled = wFrac * 1000000000.0
+    Dim wFracInt As Integer = 0
+    wFracInt = ToInt(wFracScaled)
+    Dim wN As Double = 0.0
+    wN = wTruncD
+    If wFracInt < 0 Then
+        wN = wTruncD - 1.0
+    End If
+    ' WICHTIG: NovaLang-DblExpr hat KEINE Operatorprioritaet (links nach
+    ' rechts) - Produkt deshalb in eigener Variable vorab berechnen.
+    Dim wNTimesTwoPi As Double = 0.0
+    wNTimesTwoPi = wN * wTwoPi
+    Dim wResult As Double = 0.0
+    wResult = x - wNTimesTwoPi
+    Return wResult
+End Function
+
+Function SinCore(x As Double) As Double
+    Dim sinX2 As Double = 0.0
+    sinX2 = x * x
+    Dim sinX3 As Double = 0.0
+    sinX3 = sinX2 * x
+    Dim sinX5 As Double = 0.0
+    sinX5 = sinX3 * sinX2
+    Dim sinX7 As Double = 0.0
+    sinX7 = sinX5 * sinX2
+    Dim sinX9 As Double = 0.0
+    sinX9 = sinX7 * sinX2
+    Dim sinX11 As Double = 0.0
+    sinX11 = sinX9 * sinX2
+    Dim sinX13 As Double = 0.0
+    sinX13 = sinX11 * sinX2
+    Dim sinX15 As Double = 0.0
+    sinX15 = sinX13 * sinX2
+
+    Dim sinTerm3 As Double = 0.0
+    sinTerm3 = sinX3 / 6.0
+    Dim sinTerm5 As Double = 0.0
+    sinTerm5 = sinX5 / 120.0
+    Dim sinTerm7 As Double = 0.0
+    sinTerm7 = sinX7 / 5040.0
+    Dim sinTerm9 As Double = 0.0
+    sinTerm9 = sinX9 / 362880.0
+    Dim sinTerm11 As Double = 0.0
+    sinTerm11 = sinX11 / 39916800.0
+    Dim sinTerm13 As Double = 0.0
+    sinTerm13 = sinX13 / 6227020800.0
+    Dim sinTerm15 As Double = 0.0
+    sinTerm15 = sinX15 / 1307674368000.0
+
+    Dim sinResult As Double = 0.0
+    sinResult = x
+    sinResult = sinResult - sinTerm3
+    sinResult = sinResult + sinTerm5
+    sinResult = sinResult - sinTerm7
+    sinResult = sinResult + sinTerm9
+    sinResult = sinResult - sinTerm11
+    sinResult = sinResult + sinTerm13
+    sinResult = sinResult - sinTerm15
+    Return sinResult
+End Function
+
+Function CosCore(x As Double) As Double
+    Dim cosX2 As Double = 0.0
+    cosX2 = x * x
+    Dim cosX4 As Double = 0.0
+    cosX4 = cosX2 * cosX2
+    Dim cosX6 As Double = 0.0
+    cosX6 = cosX4 * cosX2
+    Dim cosX8 As Double = 0.0
+    cosX8 = cosX6 * cosX2
+    Dim cosX10 As Double = 0.0
+    cosX10 = cosX8 * cosX2
+    Dim cosX12 As Double = 0.0
+    cosX12 = cosX10 * cosX2
+    Dim cosX14 As Double = 0.0
+    cosX14 = cosX12 * cosX2
+
+    Dim cosTerm2 As Double = 0.0
+    cosTerm2 = cosX2 / 2.0
+    Dim cosTerm4 As Double = 0.0
+    cosTerm4 = cosX4 / 24.0
+    Dim cosTerm6 As Double = 0.0
+    cosTerm6 = cosX6 / 720.0
+    Dim cosTerm8 As Double = 0.0
+    cosTerm8 = cosX8 / 40320.0
+    Dim cosTerm10 As Double = 0.0
+    cosTerm10 = cosX10 / 3628800.0
+    Dim cosTerm12 As Double = 0.0
+    cosTerm12 = cosX12 / 479001600.0
+    Dim cosTerm14 As Double = 0.0
+    cosTerm14 = cosX14 / 87178291200.0
+
+    Dim cosResult As Double = 1.0
+    cosResult = cosResult - cosTerm2
+    cosResult = cosResult + cosTerm4
+    cosResult = cosResult - cosTerm6
+    cosResult = cosResult + cosTerm8
+    cosResult = cosResult - cosTerm10
+    cosResult = cosResult + cosTerm12
+    cosResult = cosResult - cosTerm14
+    Return cosResult
+End Function
+
+Function Sin(x As Double) As Double
+    Dim sinWrapped As Double = 0.0
+    sinWrapped = WrapToPi(x)
+    Dim sinFinal As Double = 0.0
+    sinFinal = SinCore(sinWrapped)
+    Return sinFinal
+End Function
+
+Function Cos(x As Double) As Double
+    Dim cosWrapped As Double = 0.0
+    cosWrapped = WrapToPi(x)
+    Dim cosFinal As Double = 0.0
+    cosFinal = CosCore(cosWrapped)
+    Return cosFinal
+End Function
+
+End Module

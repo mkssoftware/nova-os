@@ -12,21 +12,16 @@
 '
 ' Nur Functions, die mit der AKTUELL vorhandenen NovaLang-Sprache
 ' (Integer-Parameter/Int32-Rueckgabe, Vergleiche, If) ehrlich umsetzbar
-' sind. Aus Abschnitt 2 der Spezifikation BEWUSST NOCH NICHT enthalten,
-' da sie fehlende Sprachfeatures brauchen (siehe toolchain/nova-stdlib/
-' README.md fuer den vollen Stand):
-'   - DivRem, Mod: brauchen echte Ganzzahl-Division (idiv) - NovaLang
-'     kennt bisher nur +/- Ketten, keine Multiplikation/Division fuer
-'     Integer (siehe NOVALANG_SPEC_v0.22.md - nur Double hat seit v0.22
-'     echte Arithmetik ueber +, hat).
-'   - IsEven, IsOdd: brauchen Mod ODER eine Bitoperation (UND), beides
-'     noch nicht vorhanden.
+' sind. Mod/IsEven/IsOdd wurden urspruenglich zurueckgestellt (fehlende
+' Ganzzahl-Division), sind aber seit NovaLang v0.25 (siehe
+' NOVALANG_SPEC_v0.25.md, echtes idiv/cdq) jetzt MACHBAR und unten
+' ergaenzt. Aus Abschnitt 2 BEWUSST WEITERHIN NICHT enthalten, da echte
+' fehlende Sprachgrundlage (nicht als Dummy nachgebaut):
+'   - DivRem: braucht ZWEI Rueckgabewerte (Quotient UND Rest) - NovaLang
+'     kennt bisher weder Mehrfachrueckgabewerte noch By-Reference-
+'     Parameter, ueber die man beide Ergebnisse herausreichen koennte.
 '   - Swap: braucht Parameter-By-Reference (NovaLang-Parameter sind
 '     bisher immer By-Value, siehe ast.h NcFunction-Kommentar).
-' Diese sechs Functions werden NICHT als Platzhalter/Dummy eingebaut
-' (verbotene Vortaeuschung), sondern erst, wenn die jeweilige
-' Sprachgrundlage echt existiert - siehe toolchain/nova-stdlib/README.md
-' "Offene Punkte".
 Module Basic
     Function Main() As Int32
         Return 0
@@ -112,5 +107,37 @@ Module Basic
             Return 0
         End If
         Return 1
+    End Function
+
+    ' Mod(a, b): mathematischer Modulo bei POSITIVEM Divisor (Ergebnis
+    ' immer >= 0, anders als der rohe "%"-Operator, der das Vorzeichen
+    ' des Dividenden uebernimmt, siehe NOVALANG_SPEC_v0.25.md).
+    Function Mod(a As Integer, b As Integer) As Int32
+        Dim modR As Integer = 0
+        modR = a % b
+        If modR < 0 Then
+            modR = modR + b
+        End If
+        Return modR
+    End Function
+
+    ' IsEven(n): prueft, ob n eine gerade Zahl ist.
+    Function IsEven(n As Integer) As Int32
+        Dim evenR As Integer = 0
+        evenR = n % 2
+        If evenR = 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' IsOdd(n): prueft, ob n eine ungerade Zahl ist.
+    Function IsOdd(n As Integer) As Int32
+        Dim oddR As Integer = 0
+        oddR = n % 2
+        If oddR <> 0 Then
+            Return 1
+        End If
+        Return 0
     End Function
 End Module

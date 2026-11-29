@@ -1,0 +1,81 @@
+' Percentage.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Prozentrechnung" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 11 - EIGENE Datei pro
+' Funktionsgruppe).
+'
+' Reine Double-Arithmetik, kein Intrinsic/keine Bereichsreduktion noetig
+' - sofort machbar mit der seit v0.22 bestehenden Double-Arithmetik.
+'
+' WICHTIG (siehe feedback_novalang_no_operator_precedence.md): NovaLang-
+' DblExpr hat KEINE Operatorprioritaet (strikt links-nach-rechts) - jedes
+' Zwischenergebnis mit mehr als einem Operator wird deshalb in einer
+' EIGENEN Variable vorberechnet, niemals als zusammengesetzter Ausdruck
+' geschrieben.
+'
+' Installiert unter /System/libary/standart/Math/Percentage.nlm.
+Module Percentage
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' PercentageOf(value, percent): "percent Prozent von value"
+    ' (value * percent / 100). Beispiel: PercentageOf(200, 15) = 30.
+    Function PercentageOf(value As Double, percent As Double) As Double
+        Dim poProduct As Double = 0.0
+        poProduct = value * percent
+        Dim poResult As Double = 0.0
+        poResult = poProduct / 100.0
+        Return poResult
+    End Function
+
+    ' Percentage(part, whole): "wie viel Prozent ist part von whole"
+    ' ((part/whole) * 100). Beispiel: Percentage(30, 200) = 15.
+    Function Percentage(part As Double, whole As Double) As Double
+        Dim pQuotient As Double = 0.0
+        pQuotient = part / whole
+        Dim pResult As Double = 0.0
+        pResult = pQuotient * 100.0
+        Return pResult
+    End Function
+
+    ' Ratio(a, b): einfaches Verhaeltnis a/b (ohne *100 - fuer
+    ' Faktor-Darstellung statt Prozent-Darstellung gedacht).
+    Function Ratio(a As Double, b As Double) As Double
+        Dim rResult As Double = 0.0
+        rResult = a / b
+        Return rResult
+    End Function
+
+    ' PercentChange(oldValue, newValue): prozentuale Veraenderung
+    ' ((newValue - oldValue) / oldValue * 100). Positiv = Zunahme,
+    ' negativ = Abnahme. Beispiel: PercentChange(100, 125) = 25.
+    Function PercentChange(oldValue As Double, newValue As Double) As Double
+        Dim pcDiff As Double = 0.0
+        pcDiff = newValue - oldValue
+        Dim pcQuotient As Double = 0.0
+        pcQuotient = pcDiff / oldValue
+        Dim pcResult As Double = 0.0
+        pcResult = pcQuotient * 100.0
+        Return pcResult
+    End Function
+
+    ' AddPercentage(value, percent): value um percent Prozent erhoehen.
+    ' Beispiel: AddPercentage(200, 15) = 230.
+    Function AddPercentage(value As Double, percent As Double) As Double
+        Dim apDelta As Double = 0.0
+        apDelta = PercentageOf(value, percent)
+        Dim apResult As Double = 0.0
+        apResult = value + apDelta
+        Return apResult
+    End Function
+
+    ' SubtractPercentage(value, percent): value um percent Prozent
+    ' verringern. Beispiel: SubtractPercentage(200, 15) = 170.
+    Function SubtractPercentage(value As Double, percent As Double) As Double
+        Dim spDelta As Double = 0.0
+        spDelta = PercentageOf(value, percent)
+        Dim spResult As Double = 0.0
+        spResult = value - spDelta
+        Return spResult
+    End Function
+End Module

@@ -1,0 +1,38 @@
+' "Hello ToDouble" - v0.26-Beweisprogramm (siehe NOVALANG_SPEC_v0.26.md):
+' beweist die ECHTE cvtsi2sd-Hardwareinstruktion sowohl als ERSTER Term
+' (direkt in XMM0) als auch als SPAETERER Term einer Kette (XMM1 +
+' Register-Register-Verknuepfung), die Umkehrung von ToInt() (v0.22).
+'
+' a = ToDouble(21) = 21.0 (ToDouble als ERSTER Term)
+' b = 1.5 + ToDouble(2 + 3) = 1.5 + 5.0 = 6.5 (ToDouble als SPAETERER Term,
+' mit einem ECHTEN IntExpr als Argument, nicht nur einem Literal)
+Module HelloToDouble
+
+Function Main() As Int32
+    Dim a As Double = 0.0
+    a = ToDouble(21)
+    Dim aScaled As Double = 0.0
+    aScaled = a * 10.0
+    Dim aInt As Integer = 0
+    aInt = ToInt(aScaled)
+
+    Dim b As Double = 0.0
+    b = 1.5 + ToDouble(2 + 3)
+    Dim bScaled As Double = 0.0
+    bScaled = b * 10.0
+    Dim bInt As Integer = 0
+    bInt = ToInt(bScaled)
+
+    If aInt = 210 Then
+        If bInt = 65 Then
+            Console.WriteLine("todouble is correct")
+        Else
+            Console.WriteLine("todouble is WRONG (chained term)")
+        End If
+    Else
+        Console.WriteLine("todouble is WRONG (first term)")
+    End If
+    Return 0
+End Function
+
+End Module

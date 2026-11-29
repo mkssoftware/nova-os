@@ -1,0 +1,22 @@
+﻿-- Math\Angles unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Basic unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Constants unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\NumberTheory unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Compiliere Nova-Standardbibliothek 'Math\Percentage' --
+novac: 598 Bytes Code -> C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.code.bin (Ziel-Vaddr 0x00600000)
+novac: 120 Bytes Rodata -> C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.rodata.bin (Ziel-Vaddr 0x00410000)
+novac: 192 Bytes Data -> C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.data.bin (Ziel-Vaddr 0x00490000)
+novac: naechster Schritt: nef link <ausgabe.nef> --entry 0x00600000 --flags lib --section CODE:rxs:0x00600000:4096:C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.code.bin --section RODATA:r:0x00410000:4096:C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.rodata.bin --section DATA:rw:0x00490000:4096:C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.data.bin
+novac: 7 Symbole -> C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.symbols
+   6 Export(e) aus C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.symbols abgeleitet
+nef: 'C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.nlm' geschrieben (1344 Byte, 5 Section(s))
+Signiert (HMAC-SHA-256, Dev-Schluessel, deckt [0, 0x520) ab).
+GUELTIG
+GUELTIG signiert (HMAC-SHA-256, Dev-Schluessel).
+-- 'Math\Percentage' -> C:\recoverboot\nova-os\build\nova-stdlib\Math\Percentage\Percentage.nlm --
+-- Math\Powers unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Rounding unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Trigonometry unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Generiere nova_stdlib_blobs.generated.c/.h (8 Modul(e)) --
+-- C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.c / C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.h geschrieben --
+=== Nova Standard Library neu compiliert: 8 Modul(e) ===

@@ -1,0 +1,31 @@
+﻿-- Math unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Generiere stdlib_blobs.generated.c/.h (1 Bibliothek(en)) --
+-- C:\recoverboot\nova-os\kernel\newkernel\stdlib_blobs.generated.c / C:\recoverboot\nova-os\kernel\newkernel\stdlib_blobs.generated.h geschrieben --
+=== Standardbibliothek(en) unveraendert (nur generierte Datei aktualisiert): Math ===
+-- Math\Angles unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Basic unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Constants unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\NumberTheory unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Percentage unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Powers unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Rounding unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Math\Trigonometry unveraendert (Hash gleich) - Neukompilierung uebersprungen --
+-- Generiere nova_stdlib_blobs.generated.c/.h (8 Modul(e)) --
+-- C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.c / C:\recoverboot\nova-os\kernel\newkernel\nova_stdlib_blobs.generated.h geschrieben --
+=== Nova Standard Library unveraendert (nur generierte Datei aktualisiert): 8 Modul(e) ===
+=== NovaOS Build: Debug ===
+-- Compiliere C-Quellen (Debug) --
+powershell : C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:437:13: warning: 'desktop_icon_draw' defined but 
+not used [-Wunused-function]
+In Zeile:1 Zeichen:329
++ ... ot\nova-os; powershell -NoProfile -File .\scripts\build-novaos.ps1 -C ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (C:\recoverboot\...nused-function]:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  437 | static void desktop_icon_draw(uint32_t slot) {
+      |             ^~~~~~~~~~~~~~~~~
+C:\recoverboot\nova-os\kernel\newkernel\desktop_shell.c:381:13: warning: 'start_menu_draw' defined but not used 
+[-Wunused-function]
+  381 | static void start_menu_draw(void) {
+      |             ^~~~~~~~~~~~~~~

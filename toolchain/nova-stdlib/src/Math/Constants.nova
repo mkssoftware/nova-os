@@ -1,0 +1,68 @@
+' Constants.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Mathematische Konstanten" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 1).
+'
+' NovaLang hat KEINE Double-Konstanten mit echtem, modulexternem
+' Laufzeit-Lesezugriff (siehe NOVALANG_SPEC_v0.20.md - "Const ... As
+' Double" ist rein compile-time-Textersatz, nicht cross-modul lesbar).
+' Seit v0.23 (siehe NOVALANG_SPEC_v0.23.md) gibt es aber echte Double-
+' Rueckgabewerte - jede Konstante wird deshalb als parameterlose
+' Function exportiert (EXAKT wie eine echte Bibliothek das Problem
+' "Konstante ueber Modulgrenzen hinweg bereitstellen" ohne globale
+' Variablen loest). Installiert unter
+' /System/libary/standart/Math/Constants.nlm.
+Module Constants
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' PI: Kreiszahl Pi.
+    Function PI() As Double
+        Return 3.14159265358979323846
+    End Function
+
+    ' E: Eulersche Zahl.
+    Function E() As Double
+        Return 2.71828182845904523536
+    End Function
+
+    ' Tau: 2*Pi.
+    Function Tau() As Double
+        Return 6.28318530717958647692
+    End Function
+
+    ' Phi: Goldener Schnitt.
+    Function Phi() As Double
+        Return 1.61803398874989484820
+    End Function
+
+    ' Sqrt2: Quadratwurzel aus 2.
+    Function Sqrt2() As Double
+        Return 1.41421356237309504880
+    End Function
+
+    ' Sqrt3: Quadratwurzel aus 3.
+    Function Sqrt3() As Double
+        Return 1.73205080756887729352
+    End Function
+
+    ' Ln2: Natuerlicher Logarithmus von 2.
+    Function Ln2() As Double
+        Return 0.69314718055994530942
+    End Function
+
+    ' Ln10: Natuerlicher Logarithmus von 10.
+    Function Ln10() As Double
+        Return 2.30258509299404568402
+    End Function
+
+    ' DegToRad: Umrechnungsfaktor Grad in Radiant (Pi / 180).
+    Function DegToRad() As Double
+        Return 0.01745329251994329577
+    End Function
+
+    ' RadToDeg: Umrechnungsfaktor Radiant in Grad (180 / Pi).
+    Function RadToDeg() As Double
+        Return 57.29577951308232087680
+    End Function
+End Module

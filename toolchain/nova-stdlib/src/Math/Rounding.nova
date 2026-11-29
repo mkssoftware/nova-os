@@ -1,0 +1,97 @@
+' Rounding.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Rundungsfunktionen" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 3 - EIGENE Datei pro
+' Funktionsgruppe).
+'
+' Nutzt die ECHTEN ToInt()/ToDouble()-Bruecken (NovaLang v0.22/v0.26,
+' siehe NOVALANG_SPEC_v0.22.md/v0.26.md). Installiert unter
+' /System/libary/standart/Math/Rounding.nlm.
+'
+' WICHTIGE GRENZE DIESER VERSION: NovaLang kennt noch KEINEN echten
+' Gleitkomma-Vergleichsoperator (If/While-Bedingungen erlauben bisher
+' nur Integer-Operanden, siehe NOVALANG_SPEC_v0.3.md). Floor/Ceiling
+' erkennen eine Nachkommastelle deshalb ueber einen SKALIERTEN Ganzzahl-
+' Vergleich (Bruchteil * 1 Milliarde, dann ToInt, dann mit 0 vergleichen)
+' statt eines echten Double-Vergleichs - das ist ein ECHTER, deterministischer
+' Algorithmus (kein Software-Fake), aber mit einer Praezisionsgrenze von
+' ca. 1e-9 (ein Bruchteil kleiner als das wird faelschlich als "exakte
+' Ganzzahl" gewertet). Ein echter Double-Vergleichsoperator ist ein
+' eigener, spaeterer Baustein.
+'
+' Round(x) implementiert "Round Half Up" (x + 0.5, dann Floor) - NICHT
+' "Round Half Away From Zero" (Round(-2.5) ergibt hier -2, nicht -3).
+' Mehrere waehlbare Rundungsverfahren (siehe Spezifikation "Round mit
+' waehlbarem Rundungsverfahren") bleiben ein spaeterer Ausbauschritt.
+'
+' RoundTo/FloorTo/CeilingTo/Quantize (Runden auf ein Vielfaches) bleiben
+' bewusst offen - eigener Folgebaustein.
+Module Rounding
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Truncate(x): schneidet die Nachkommastellen ab (Richtung Null).
+    Function Truncate(x As Double) As Double
+        Dim tIntVal As Integer = 0
+        tIntVal = ToInt(x)
+        Dim tResult As Double = 0.0
+        tResult = ToDouble(tIntVal)
+        Return tResult
+    End Function
+
+    ' Fraction(x): liefert den Nachkommaanteil von x (behaelt das
+    ' Vorzeichen von x bei).
+    Function Fraction(x As Double) As Double
+        Dim frX As Double = 0.0
+        frX = Truncate(x)
+        Dim frResult As Double = 0.0
+        frResult = x - frX
+        Return frResult
+    End Function
+
+    ' Floor(x): rundet ab (Richtung negativ Unendlich).
+    Function Floor(x As Double) As Double
+        Dim flIntVal As Integer = 0
+        flIntVal = ToInt(x)
+        Dim flTruncD As Double = 0.0
+        flTruncD = ToDouble(flIntVal)
+        Dim flFrac As Double = 0.0
+        flFrac = x - flTruncD
+        Dim flFracScaled As Double = 0.0
+        flFracScaled = flFrac * 1000000000.0
+        Dim flFracInt As Integer = 0
+        flFracInt = ToInt(flFracScaled)
+        If flFracInt < 0 Then
+            Return flTruncD - 1.0
+        End If
+        Return flTruncD
+    End Function
+
+    ' Ceiling(x): rundet auf (Richtung positiv Unendlich).
+    Function Ceiling(x As Double) As Double
+        Dim ceIntVal As Integer = 0
+        ceIntVal = ToInt(x)
+        Dim ceTruncD As Double = 0.0
+        ceTruncD = ToDouble(ceIntVal)
+        Dim ceFrac As Double = 0.0
+        ceFrac = x - ceTruncD
+        Dim ceFracScaled As Double = 0.0
+        ceFracScaled = ceFrac * 1000000000.0
+        Dim ceFracInt As Integer = 0
+        ceFracInt = ToInt(ceFracScaled)
+        If ceFracInt > 0 Then
+            Return ceTruncD + 1.0
+        End If
+        Return ceTruncD
+    End Function
+
+    ' Round(x): rundet auf die naechste Ganzzahl ("Round Half Up",
+    ' siehe Dateikopf-Kommentar).
+    Function Round(x As Double) As Double
+        Dim rdShifted As Double = 0.0
+        rdShifted = x + 0.5
+        Dim rdResult As Double = 0.0
+        rdResult = Floor(rdShifted)
+        Return rdResult
+    End Function
+End Module

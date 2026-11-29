@@ -825,7 +825,20 @@ static int novafs_node_load(uint32_t block, uint8_t *buf, const novafs_tree_t *t
     if (*(const uint32_t *)(buf + NFS_N_BLOCK + 4) != 0u) return -1;
 
     uint16_t level = *(const uint16_t *)(buf + NFS_N_LEVEL);
-    if (level > 1u) return -1;
+    /* ECHTER, boot-verifiziert gefundener Bug (2026-11-28, siehe
+       feedback_novafs_selftest_mount_corruption.md "Baustein 10"):
+       hier stand frueher "if (level > 1u) return -1;" - ein Rest aus einer
+       Zeit mit kleinerem NFS_MAX_HEIGHT. novafs_tree_grow_root() erzeugt
+       legitim Wurzeln bis Level NFS_MAX_HEIGHT-1 (eigene Guard-Klausel
+       "new_level >= NFS_MAX_HEIGHT"). Jeder B+-Baum, der durch genug
+       kumulierte Inserts (ueber MEHRERE Boots hinweg, da die Partition
+       persistent ist) eine dritte Ebene erreichte, wurde deshalb von
+       novafs_node_load() an seiner eigenen Wurzel abgewiesen - das war der
+       nicht-deterministische Bug: welcher Selbsttest/welche Operation als
+       ERSTE novafs_cursor_seek() auf dem (inzwischen zu hohen) Baum aufrief,
+       schlug fehl, je nach Boot-Reihenfolge und kumuliertem Plattenzustand
+       aus frueheren Boots unterschiedlich. */
+    if (level >= NFS_MAX_HEIGHT) return -1;
     if (expected_level >= 0 && (uint32_t)expected_level != level) return -1;
 
     uint16_t key_size = *(const uint16_t *)(buf + NFS_N_KEY_SIZE);

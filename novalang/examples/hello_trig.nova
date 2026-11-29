@@ -1,0 +1,137 @@
+' "Hello Trig" - Beweisprogramm fuer Nova.Math/Trigonometry.nova: beweist
+' die ECHTE Taylor-Reihen-Implementierung von Sin/Cos (siehe
+' toolchain/nova-stdlib/src/Math/Trigonometry.nova fuer die Begruendung,
+' warum keine Compiler-Intrinsic genutzt wird - x86 SSE2 hat keine
+' Sin/Cos-Instruktion).
+'
+' Sin(Pi/2) -> Taylorreihe (8 Glieder) liefert 0.9999999999939768 (NICHT
+' exakt 1.0 - die Reihe wurde nach einem subtrahierten Glied
+' abgeschnitten, siehe NumPy-Nachrechnung), *1000 = 999.99999999... ->
+' ToInt (Abschneiden Richtung Null) = 999.
+' Cos(0.0) = EXAKT 1.0 (alle Taylor-Glieder sind bei x=0 exakt Null) ->
+' *1000 = 1000.0 -> ToInt = 1000.
+Module HelloTrig
+
+Function Main() As Int32
+    Dim piVal As Double = 0.0
+    piVal = PI()
+    Dim halfPi As Double = 0.0
+    halfPi = piVal / 2.0
+    Dim sinResult As Double = 0.0
+    sinResult = Sin(halfPi)
+    Dim sinScaled As Double = 0.0
+    sinScaled = sinResult * 1000.0
+    Dim sinInt As Integer = 0
+    sinInt = ToInt(sinScaled)
+
+    Dim cosResult As Double = 0.0
+    cosResult = Cos(0.0)
+    Dim cosScaled As Double = 0.0
+    cosScaled = cosResult * 1000.0
+    Dim cosInt As Integer = 0
+    cosInt = ToInt(cosScaled)
+
+    If sinInt = 999 Then
+        If cosInt = 1000 Then
+            Console.WriteLine("trigonometry is correct")
+        Else
+            Console.WriteLine("trigonometry is WRONG (cos)")
+        End If
+    Else
+        Console.WriteLine("trigonometry is WRONG (sin)")
+    End If
+    Return 0
+End Function
+
+Function PI() As Double
+    Return 3.14159265358979323846
+End Function
+
+Function Sin(x As Double) As Double
+    Dim sinX2 As Double = 0.0
+    sinX2 = x * x
+    Dim sinX3 As Double = 0.0
+    sinX3 = sinX2 * x
+    Dim sinX5 As Double = 0.0
+    sinX5 = sinX3 * sinX2
+    Dim sinX7 As Double = 0.0
+    sinX7 = sinX5 * sinX2
+    Dim sinX9 As Double = 0.0
+    sinX9 = sinX7 * sinX2
+    Dim sinX11 As Double = 0.0
+    sinX11 = sinX9 * sinX2
+    Dim sinX13 As Double = 0.0
+    sinX13 = sinX11 * sinX2
+    Dim sinX15 As Double = 0.0
+    sinX15 = sinX13 * sinX2
+
+    Dim sinTerm3 As Double = 0.0
+    sinTerm3 = sinX3 / 6.0
+    Dim sinTerm5 As Double = 0.0
+    sinTerm5 = sinX5 / 120.0
+    Dim sinTerm7 As Double = 0.0
+    sinTerm7 = sinX7 / 5040.0
+    Dim sinTerm9 As Double = 0.0
+    sinTerm9 = sinX9 / 362880.0
+    Dim sinTerm11 As Double = 0.0
+    sinTerm11 = sinX11 / 39916800.0
+    Dim sinTerm13 As Double = 0.0
+    sinTerm13 = sinX13 / 6227020800.0
+    Dim sinTerm15 As Double = 0.0
+    sinTerm15 = sinX15 / 1307674368000.0
+
+    Dim sinSum As Double = 0.0
+    sinSum = x
+    sinSum = sinSum - sinTerm3
+    sinSum = sinSum + sinTerm5
+    sinSum = sinSum - sinTerm7
+    sinSum = sinSum + sinTerm9
+    sinSum = sinSum - sinTerm11
+    sinSum = sinSum + sinTerm13
+    sinSum = sinSum - sinTerm15
+    Return sinSum
+End Function
+
+Function Cos(x As Double) As Double
+    Dim cosX2 As Double = 0.0
+    cosX2 = x * x
+    Dim cosX4 As Double = 0.0
+    cosX4 = cosX2 * cosX2
+    Dim cosX6 As Double = 0.0
+    cosX6 = cosX4 * cosX2
+    Dim cosX8 As Double = 0.0
+    cosX8 = cosX6 * cosX2
+    Dim cosX10 As Double = 0.0
+    cosX10 = cosX8 * cosX2
+    Dim cosX12 As Double = 0.0
+    cosX12 = cosX10 * cosX2
+    Dim cosX14 As Double = 0.0
+    cosX14 = cosX12 * cosX2
+
+    Dim cosTerm2 As Double = 0.0
+    cosTerm2 = cosX2 / 2.0
+    Dim cosTerm4 As Double = 0.0
+    cosTerm4 = cosX4 / 24.0
+    Dim cosTerm6 As Double = 0.0
+    cosTerm6 = cosX6 / 720.0
+    Dim cosTerm8 As Double = 0.0
+    cosTerm8 = cosX8 / 40320.0
+    Dim cosTerm10 As Double = 0.0
+    cosTerm10 = cosX10 / 3628800.0
+    Dim cosTerm12 As Double = 0.0
+    cosTerm12 = cosX12 / 479001600.0
+    Dim cosTerm14 As Double = 0.0
+    cosTerm14 = cosX14 / 87178291200.0
+
+    Dim cosSum As Double = 1.0
+    cosSum = cosSum - cosTerm2
+    cosSum = cosSum + cosTerm4
+    cosSum = cosSum - cosTerm6
+    cosSum = cosSum + cosTerm8
+    cosSum = cosSum - cosTerm10
+    cosSum = cosSum + cosTerm12
+    cosSum = cosSum - cosTerm14
+    Return cosSum
+End Function
+
+End Module

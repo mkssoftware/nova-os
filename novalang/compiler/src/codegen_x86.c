@@ -100,6 +100,50 @@ static void emit_add_eax_imm32(NcBuf *b, uint32_t imm) { buf_push_u8(b, 0x05u); 
 static void emit_sub_eax_imm32(NcBuf *b, uint32_t imm) { buf_push_u8(b, 0x2Du); push_u32_le(b, imm); }
 static void emit_cmp_eax_imm32(NcBuf *b, uint32_t imm) { buf_push_u8(b, 0x3Du); push_u32_le(b, imm); }
 
+/* Echte Ganzzahl-Multiplikation/-Division (v0.25, siehe
+   NOVALANG_SPEC_v0.25.md) - vorher gab es NUR +/- Ketten fuer Integer
+   (siehe emit_int_expr()-Kommentar unten). */
+/* imul eax, [addr] (0F AF /r, ModRM mod=00,reg=eax=000,rm=101=disp32). */
+static void emit_imul_eax_mem32(NcBuf *b, uint32_t addr) {
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, 0xAFu);
+    buf_push_u8(b, 0x05u);
+    push_u32_le(b, addr);
+}
+/* imul eax, reg_field (0F AF /r, ModRM mod=11,reg=eax,rm=reg_field). */
+static void emit_imul_eax_reg(NcBuf *b, uint8_t reg_field) {
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, 0xAFu);
+    buf_push_u8(b, (uint8_t)(0xC0u | reg_field));
+}
+/* imul eax, eax, imm32 (0x69 /r id, Drei-Operanden-Form - der einzige
+   Weg, EAX mit einem IMMEDIATE zu multiplizieren, x86 kennt kein
+   "imul eax, imm32" als Zwei-Operanden-Form). */
+static void emit_imul_eax_imm32(NcBuf *b, uint32_t imm) {
+    buf_push_u8(b, 0x69u);
+    buf_push_u8(b, 0xC0u);
+    push_u32_le(b, imm);
+}
+/* cdq - Vorzeichenerweiterung EAX -> EDX:EAX, PFLICHT vor jedem idiv
+   (idiv dividiert IMMER EDX:EAX durch den Operanden, nie nur EAX). */
+static void emit_cdq(NcBuf *b) { buf_push_u8(b, 0x99u); }
+/* idiv [addr] (F7 /7, ModRM mod=00,reg=111,rm=101=disp32) - Quotient
+   nach idiv in EAX, Rest in EDX. */
+static void emit_idiv_mem32(NcBuf *b, uint32_t addr) {
+    buf_push_u8(b, 0xF7u);
+    buf_push_u8(b, 0x3Du);
+    push_u32_le(b, addr);
+}
+/* idiv reg_field (F7 /7, ModRM mod=11,reg=111,rm=reg_field). */
+static void emit_idiv_reg(NcBuf *b, uint8_t reg_field) {
+    buf_push_u8(b, 0xF7u);
+    buf_push_u8(b, (uint8_t)(0xF8u | reg_field));
+}
+/* mov eax, edx (0x89 /r, ModRM mod=11,reg=edx=010,rm=eax=000 -> 0xD0) -
+   holt den idiv-Rest (EDX) nach EAX fuer "Mod" (der Akkumulator ist
+   IMMER EAX, siehe emit_int_expr()). */
+static void emit_mov_eax_from_edx(NcBuf *b) { buf_push_u8(b, 0x89u); buf_push_u8(b, 0xD0u); }
+
 /* movzx <reg>, byte [addr] (v0.7, PeekByte) - Opcode 0F B6 /r, ModRM
    wie emit_mov_reg_from_mem32 (mod=00,reg=reg_field,rm=101,disp32).
    ANDERS als ein blosses "mov al,[addr]": movzx setzt die oberen 24
@@ -273,7 +317,9 @@ static uint32_t dbl_var_addr(const NcModule *mod, uint32_t var_index) {
 #define SSE_MULSD       0x59u
 #define SSE_SUBSD       0x5Cu
 #define SSE_DIVSD       0x5Eu
+#define SSE_SQRTSD      0x51u /* v0.24, siehe NOVALANG_SPEC_v0.24.md - "Sqrt(DblExpr)"-Intrinsic */
 #define XMM0 0u
+#define XMM1 1u
 
 static void emit_sse_op_mem(NcBuf *b, uint8_t op2, uint8_t xmm_reg, uint32_t addr) {
     buf_push_u8(b, 0xF2u);
@@ -282,6 +328,56 @@ static void emit_sse_op_mem(NcBuf *b, uint8_t op2, uint8_t xmm_reg, uint32_t add
     buf_push_u8(b, (uint8_t)((xmm_reg << 3) | 0x05u));
     push_u32_le(b, addr);
 }
+
+/* "op xmm_dst, xmm_src" (Register-Register, v0.24) - ModRM mod=11,
+   reg=xmm_dst, rm=xmm_src. Gebraucht fuer sqrtsd (IMMER Register-
+   Register, es gibt keinen Speicheroperanden-Bedarf - das Ergebnis
+   steht schon in einem Register) UND um ein Sqrt(...)-Zwischenergebnis
+   (in XMM1 berechnet, siehe emit_dbl_expr()) mit dem laufenden XMM0-
+   Akkumulator zu verknuepfen, ohne ueber eine DATA-Adresse umzuleiten. */
+static void emit_sse_op_reg(NcBuf *b, uint8_t op2, uint8_t xmm_dst, uint8_t xmm_src) {
+    buf_push_u8(b, 0xF2u);
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, op2);
+    buf_push_u8(b, (uint8_t)(0xC0u | (xmm_dst << 3) | xmm_src));
+}
+
+/* cvtsi2sd xmm_dst, eax (v0.26, siehe NOVALANG_SPEC_v0.26.md) - F2 0F 2A
+   /r, ModRM mod=11,reg=xmm_dst,rm=eax(000). Wandelt den per
+   emit_int_expr() in EAX berechneten Ganzzahlwert in eine echte IEEE-
+   754-Double um - die Umkehrung von cvttsd2si (ToInt(), siehe
+   STMT_ASSIGN_INT_FROM_DBL). */
+static void emit_cvtsi2sd_eax(NcBuf *b, uint8_t xmm_dst) {
+    buf_push_u8(b, 0xF2u);
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, 0x2Au);
+    buf_push_u8(b, (uint8_t)(0xC0u | (xmm_dst << 3)));
+}
+
+/* Liefert die Adresse eines einzelnen NcDblArg (Double-Funktionsargument,
+   v0.23, siehe NOVALANG_SPEC_v0.23.md/ast.h) - Variable ODER frischer
+   RODATA-Literal-Pool-Eintrag, IDENTISCHE Logik wie der Literal-Zweig
+   in emit_dbl_expr() (siehe dessen Kommentar), nur fuer GENAU EINEN
+   Wert statt einer ganzen Kette. -1 bei RODATA-Ueberlauf. */
+static int dbl_arg_addr(NcBuf *rodata, const NcModule *mod, const NcDblArg *a, uint32_t *out_addr) {
+    if (a->is_var) {
+        *out_addr = dbl_var_addr(mod, a->var_index);
+        return 0;
+    }
+    uint32_t pad = (8u - (rodata->len % 8u)) % 8u;
+    if ((uint64_t)rodata->len + pad + 8u > (uint64_t)NC_RODATA_MAX_SIZE) return -1;
+    for (uint32_t i = 0; i < pad; ++i) buf_push_u8(rodata, 0u);
+    *out_addr = g_nc_rodata_vaddr + rodata->len;
+    uint8_t bytes[8];
+    memcpy(bytes, &a->literal, 8u);
+    buf_push_bytes(rodata, bytes, 8u);
+    return 0;
+}
+
+/* Vorwaertsdeklaration (v0.26, siehe NOVALANG_SPEC_v0.26.md) - emit_dbl_
+   expr() braucht emit_int_expr() fuer "ToDouble(IntExpr)", das aber erst
+   WEITER UNTEN in dieser Datei definiert ist. */
+static int emit_int_expr(NcBuf *code, NcBuf *rodata, NcIntTerm *expr);
 
 /* Wertet expr nach XMM0 aus - echte Laufzeit-Gleitkomma-Arithmetik
    (v0.22), kein Constant Folding, analog zu emit_int_expr() oben. Jeder
@@ -293,6 +389,24 @@ static void emit_sse_op_mem(NcBuf *b, uint8_t op2, uint8_t xmm_reg, uint32_t add
    ehrlicher Codegen-Fehler statt stillschweigend falscher Adressen. */
 static int emit_dbl_expr(NcBuf *code, NcBuf *rodata, const NcModule *mod, NcDblTerm *expr) {
     for (NcDblTerm *t = expr; t; t = t->next) {
+        /* v0.26 (siehe NOVALANG_SPEC_v0.26.md): "ToDouble(IntExpr)" -
+           ANDERS als jeder andere Term BRAUCHT dieser Fall KEINE
+           DATA/RODATA-Adresse (der Wert kommt aus einer Ganzzahl-
+           Berechnung in EAX, nicht aus dem Speicher) - deshalb VOR der
+           allgemeinen Adressberechnung behandelt und per `continue`
+           uebersprungen. */
+        if (t->is_to_double) {
+            if (emit_int_expr(code, rodata, t->to_double_expr) != 0) return -1;
+            if (t == expr) {
+                emit_cvtsi2sd_eax(code, XMM0);
+            } else {
+                emit_cvtsi2sd_eax(code, XMM1);
+                uint8_t op2 = (t->op == '+') ? SSE_ADDSD : (t->op == '-') ? SSE_SUBSD :
+                              (t->op == '*') ? SSE_MULSD : SSE_DIVSD;
+                emit_sse_op_reg(code, op2, XMM0, XMM1);
+            }
+            continue;
+        }
         uint32_t addr;
         if (t->is_var) {
             addr = dbl_var_addr(mod, t->var_index);
@@ -304,6 +418,28 @@ static int emit_dbl_expr(NcBuf *code, NcBuf *rodata, const NcModule *mod, NcDblT
             uint8_t bytes[8];
             memcpy(bytes, &t->literal, 8u);
             buf_push_bytes(rodata, bytes, 8u);
+        }
+        /* v0.24 (siehe NOVALANG_SPEC_v0.24.md): "Sqrt(...)"-Intrinsic -
+           ECHTE Hardware-Instruktion (sqrtsd), kein Software-Fallback
+           (IEEE-754-korrekt gerundet, exakt wie jede andere x86-FPU-
+           Operation - analog zu +,-,*,/ seit v0.22, siehe dortigen
+           Kommentar). Als ERSTER Term: direkt in XMM0 (das Ergebnis
+           WIRD der Akkumulator). Als SPAETERER Term: in XMM1 berechnen
+           (der laufende XMM0-Akkumulator darf nicht ueberschrieben
+           werden), dann per Register-Register-Op mit XMM0 verknuepft -
+           kein Umweg ueber eine DATA-Adresse noetig. */
+        if (t->is_sqrt) {
+            if (t == expr) {
+                emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM0, addr);
+                emit_sse_op_reg(code, SSE_SQRTSD, XMM0, XMM0);
+            } else {
+                emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM1, addr);
+                emit_sse_op_reg(code, SSE_SQRTSD, XMM1, XMM1);
+                uint8_t op2 = (t->op == '+') ? SSE_ADDSD : (t->op == '-') ? SSE_SUBSD :
+                              (t->op == '*') ? SSE_MULSD : SSE_DIVSD;
+                emit_sse_op_reg(code, op2, XMM0, XMM1);
+            }
+            continue;
         }
         if (t == expr) {
             emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM0, addr);
@@ -322,7 +458,7 @@ static int emit_dbl_expr(NcBuf *code, NcBuf *rodata, const NcModule *mod, NcDblT
    statt einer Variablenadresse - fuer EAX-Operationen identisch zu
    is_var (beide sind nur "lies/addiere/subtrahiere von [addr]"), daher
    hier einheitlich behandelt. */
-static void emit_int_expr(NcBuf *code, NcIntTerm *expr) {
+static int emit_int_expr(NcBuf *code, NcBuf *rodata, NcIntTerm *expr) {
     /* v0.15: ein Peek mit Laufzeit-Offset-Variable ist (siehe parser.c
        parse_int_expr()) NUR als dieser allererste Term moeglich - die
        Reihenfolge ECX-Offset-Laden -> EAX-Ergebnis-Laden ist daher
@@ -338,23 +474,59 @@ static void emit_int_expr(NcBuf *code, NcIntTerm *expr) {
 
     for (NcIntTerm *t = expr->next; t; t = t->next) {
         if (t->is_peek && t->peek_width == 1) {
-            /* Kein einzelner "add r32, zx byte [mem]"-Opcode auf x86 -
+            /* Kein einzelner "op r32, zx byte [mem]"-Opcode auf x86 -
                erst per ECX-Scratch zero-extend laden, dann Register-
-               Register addieren/subtrahieren. */
+               Register verknuepfen. */
             emit_movzx_reg_byte_mem(code, REG_ECX, t->peek_addr);
             if (t->op == '+') emit_add_eax_reg(code, REG_ECX);
-            else emit_sub_eax_reg(code, REG_ECX);
+            else if (t->op == '-') emit_sub_eax_reg(code, REG_ECX);
+            else if (t->op == '*') emit_imul_eax_reg(code, REG_ECX);
+            else { /* '/' oder '%' (v0.25, siehe NOVALANG_SPEC_v0.25.md) */
+                emit_cdq(code);
+                emit_idiv_reg(code, REG_ECX);
+                if (t->op == '%') emit_mov_eax_from_edx(code);
+            }
             continue;
         }
-        uint32_t addr = t->is_peek ? t->peek_addr : int_var_addr(t->var_index);
-        if (t->op == '+') {
-            if (t->is_peek || t->is_var) emit_eax_memop32(code, OP_ADD_EAX_MEM, addr);
-            else emit_add_eax_imm32(code, (uint32_t)t->literal);
+        if (t->op == '+' || t->op == '-') {
+            uint32_t addr = t->is_peek ? t->peek_addr : int_var_addr(t->var_index);
+            if (t->op == '+') {
+                if (t->is_peek || t->is_var) emit_eax_memop32(code, OP_ADD_EAX_MEM, addr);
+                else emit_add_eax_imm32(code, (uint32_t)t->literal);
+            } else {
+                if (t->is_peek || t->is_var) emit_eax_memop32(code, OP_SUB_EAX_MEM, addr);
+                else emit_sub_eax_imm32(code, (uint32_t)t->literal);
+            }
+            continue;
+        }
+        /* '*'/'/'/'%' (v0.25, siehe NOVALANG_SPEC_v0.25.md) - vorher gab
+           es fuer Integer NUR +/- Ketten. Ein Literal-Operand braucht
+           fuer '*' KEINE Adresse (imul eax,eax,imm32 - Drei-Operanden-
+           Form), fuer idiv (kein "idiv imm32" auf x86) dagegen SCHON -
+           landet dafuer im RODATA-Pool, analog zum Double-Literal-Pool
+           seit v0.22 (emit_dbl_expr()), nur mit rohen 4-Byte-Werten
+           statt 8-Byte-IEEE-754. */
+        if (t->op == '*' && !t->is_peek && !t->is_var) {
+            emit_imul_eax_imm32(code, (uint32_t)t->literal);
+            continue;
+        }
+        uint32_t addr;
+        if (t->is_peek || t->is_var) {
+            addr = t->is_peek ? t->peek_addr : int_var_addr(t->var_index);
         } else {
-            if (t->is_peek || t->is_var) emit_eax_memop32(code, OP_SUB_EAX_MEM, addr);
-            else emit_sub_eax_imm32(code, (uint32_t)t->literal);
+            addr = g_nc_rodata_vaddr + rodata->len;
+            if ((uint64_t)rodata->len + 4u > (uint64_t)NC_RODATA_MAX_SIZE) return -1;
+            push_u32_le(rodata, (uint32_t)t->literal);
+        }
+        if (t->op == '*') {
+            emit_imul_eax_mem32(code, addr);
+        } else { /* '/' oder '%' */
+            emit_cdq(code);
+            emit_idiv_mem32(code, addr);
+            if (t->op == '%') emit_mov_eax_from_edx(code);
         }
     }
+    return 0;
 }
 
 /* v0.9 (siehe NOVALANG_SPEC_v0.9.md): Aufruf-Kontext fuer mehrere
@@ -542,7 +714,7 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
         } else if (st->kind == STMT_TRY) {
             if (emit_try(code, rodata, st, ctx) != 0) return -1;
         } else if (st->kind == STMT_ASSIGN_INT) {
-            emit_int_expr(code, st->assign_expr);
+            if (emit_int_expr(code, rodata, st->assign_expr) != 0) return -1;
             emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(st->assign_var_index));
         } else if (st->kind == STMT_ASSIGN_DBL) {
             /* "x = DblExpr" bzw. der Init-Code von "Dim x As Double =
@@ -652,14 +824,23 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
             /* "x = FuncName(arg1, ...)" (v0.9, siehe NOVALANG_SPEC_v0.9.md):
                jedes Argument wird VOR dem "call" in den Parameter-Slot
                der aufgerufenen Function geschrieben (siehe ast.h/
-               parser.c - Parameter sind ganz normale Integer-Variablen
-               mit gemangeltem Namen). KEINE echte Stackframe - ein
+               parser.c - Parameter sind ganz normale Integer- ODER (seit
+               v0.23, siehe NOVALANG_SPEC_v0.23.md) Double-Variablen mit
+               gemangeltem Namen). KEINE echte Stackframe - ein
                rekursiver/wiedereintretender Aufruf wuerde sich seine
                eigenen Parameter-Slots ueberschreiben (dokumentierte
                Grenze dieser Version). Nach dem "call" steht der
-               Rueckgabewert in EAX (siehe STMT_FUNC_RETURN unten). */
+               Rueckgabewert in EAX (Integer, unveraendert) ODER XMM0
+               (Double, v0.23, siehe STMT_FUNC_RETURN unten). */
             const NcFunction *callee = ctx->mod->functions[st->call_func_index];
             for (uint32_t i = 0; i < st->call_arg_count && i < callee->param_count; ++i) {
+                if (st->call_arg_is_double[i]) {
+                    uint32_t src_addr;
+                    if (dbl_arg_addr(rodata, ctx->mod, &st->call_dbl_args[i], &src_addr) != 0) return -1;
+                    emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM0, src_addr);
+                    emit_sse_op_mem(code, SSE_MOVSD_STORE, XMM0, dbl_var_addr(ctx->mod, callee->param_var_index[i]));
+                    continue;
+                }
                 NcSysArg *a = &st->call_args[i];
                 if (a->is_peek && a->peek_offset_is_var) {
                     emit_mov_reg_from_mem32(code, REG_ECX, int_var_addr(a->peek_offset_var_index));
@@ -672,12 +853,21 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
                 emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(callee->param_var_index[i]));
             }
             if (emit_call_rel32(code, ctx, st->call_func_index) != 0) return -1;
-            emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(st->assign_var_index));
+            if (st->assign_is_double) {
+                emit_sse_op_mem(code, SSE_MOVSD_STORE, XMM0, dbl_var_addr(ctx->mod, st->assign_var_index));
+            } else {
+                emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, int_var_addr(st->assign_var_index));
+            }
         } else if (st->kind == STMT_FUNC_RETURN) {
-            /* Echter Funktionsrueckgabewert (v0.9) - ANDERS als Mains
-               STMT_RETURN (siehe unten): beliebiger IntExpr nach EAX,
-               dann ein echtes "ret" statt der YIELD-Endlosschleife. */
-            emit_int_expr(code, st->return_expr);
+            /* Echter Funktionsrueckgabewert (v0.9, Double seit v0.23) -
+               ANDERS als Mains STMT_RETURN (siehe unten): beliebiger
+               IntExpr nach EAX ODER (return_is_double) DblExpr nach
+               XMM0, dann ein echtes "ret" statt der YIELD-Endlosschleife. */
+            if (st->return_is_double) {
+                if (emit_dbl_expr(code, rodata, ctx->mod, st->return_dexpr) != 0) return -1;
+            } else {
+                if (emit_int_expr(code, rodata, st->return_expr) != 0) return -1;
+            }
             buf_push_u8(code, 0xC3u); /* ret */
         } else { /* STMT_RETURN */
             /* Der Rueckgabewert selbst (st->int_arg) wird bewusst NICHT

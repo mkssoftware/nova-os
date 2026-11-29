@@ -1,0 +1,134 @@
+' "Hello Percentage" - Beweisprogramm fuer Nova.Math/Percentage.nova
+' (siehe toolchain/nova-stdlib/src/Math/Percentage.nova): beweist
+' PercentageOf/Percentage/Ratio/PercentChange/AddPercentage/
+' SubtractPercentage. Alle Testwerte sind EXAKTE ganze Zahlen (kein
+' ToInt-Trunkierungsfehler zu beruecksichtigen), Host-seitig per C
+' vorab bestaetigt (siehe project_nova_stdlib_mandate.md).
+'
+' PercentageOf(200,15)=30, Percentage(30,200)=15, Ratio(3,4)=0.75
+' (*100 ToInt=75), PercentChange(100,125)=25, PercentChange(100,75)=-25,
+' AddPercentage(200,15)=230, SubtractPercentage(200,15)=170.
+Module HelloPercentage
+
+Function Main() As Int32
+    Dim r1 As Double = 0.0
+    r1 = PercentageOf(200.0, 15.0)
+    Dim r1Int As Integer = 0
+    r1Int = ToInt(r1)
+
+    Dim r2 As Double = 0.0
+    r2 = Percentage(30.0, 200.0)
+    Dim r2Int As Integer = 0
+    r2Int = ToInt(r2)
+
+    Dim r3 As Double = 0.0
+    r3 = Ratio(3.0, 4.0)
+    Dim r3Scaled As Double = 0.0
+    r3Scaled = r3 * 100.0
+    Dim r3Int As Integer = 0
+    r3Int = ToInt(r3Scaled)
+
+    Dim r4 As Double = 0.0
+    r4 = PercentChange(100.0, 125.0)
+    Dim r4Int As Integer = 0
+    r4Int = ToInt(r4)
+
+    Dim r5 As Double = 0.0
+    r5 = PercentChange(100.0, 75.0)
+    Dim r5Int As Integer = 0
+    r5Int = ToInt(r5)
+
+    Dim r6 As Double = 0.0
+    r6 = AddPercentage(200.0, 15.0)
+    Dim r6Int As Integer = 0
+    r6Int = ToInt(r6)
+
+    Dim r7 As Double = 0.0
+    r7 = SubtractPercentage(200.0, 15.0)
+    Dim r7Int As Integer = 0
+    r7Int = ToInt(r7)
+
+    Dim negTwentyFive As Integer = 0
+    negTwentyFive = 0 - 25
+
+    If r1Int = 30 Then
+        If r2Int = 15 Then
+            If r3Int = 75 Then
+                If r4Int = 25 Then
+                    If r5Int = negTwentyFive Then
+                        If r6Int = 230 Then
+                            If r7Int = 170 Then
+                                Console.WriteLine("percentage is correct")
+                            Else
+                                Console.WriteLine("percentage is WRONG (subtractpercentage)")
+                            End If
+                        Else
+                            Console.WriteLine("percentage is WRONG (addpercentage)")
+                        End If
+                    Else
+                        Console.WriteLine("percentage is WRONG (percentchange neg)")
+                    End If
+                Else
+                    Console.WriteLine("percentage is WRONG (percentchange pos)")
+                End If
+            Else
+                Console.WriteLine("percentage is WRONG (ratio)")
+            End If
+        Else
+            Console.WriteLine("percentage is WRONG (percentage)")
+        End If
+    Else
+        Console.WriteLine("percentage is WRONG (percentageof)")
+    End If
+    Return 0
+End Function
+
+Function PercentageOf(value As Double, percent As Double) As Double
+    Dim poProduct As Double = 0.0
+    poProduct = value * percent
+    Dim poResult As Double = 0.0
+    poResult = poProduct / 100.0
+    Return poResult
+End Function
+
+Function Percentage(part As Double, whole As Double) As Double
+    Dim pQuotient As Double = 0.0
+    pQuotient = part / whole
+    Dim pResult As Double = 0.0
+    pResult = pQuotient * 100.0
+    Return pResult
+End Function
+
+Function Ratio(a As Double, b As Double) As Double
+    Dim rResult As Double = 0.0
+    rResult = a / b
+    Return rResult
+End Function
+
+Function PercentChange(oldValue As Double, newValue As Double) As Double
+    Dim pcDiff As Double = 0.0
+    pcDiff = newValue - oldValue
+    Dim pcQuotient As Double = 0.0
+    pcQuotient = pcDiff / oldValue
+    Dim pcResult As Double = 0.0
+    pcResult = pcQuotient * 100.0
+    Return pcResult
+End Function
+
+Function AddPercentage(value As Double, percent As Double) As Double
+    Dim apDelta As Double = 0.0
+    apDelta = PercentageOf(value, percent)
+    Dim apResult As Double = 0.0
+    apResult = value + apDelta
+    Return apResult
+End Function
+
+Function SubtractPercentage(value As Double, percent As Double) As Double
+    Dim spDelta As Double = 0.0
+    spDelta = PercentageOf(value, percent)
+    Dim spResult As Double = 0.0
+    spResult = value - spDelta
+    Return spResult
+End Function
+
+End Module

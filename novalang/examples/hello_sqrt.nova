@@ -1,0 +1,35 @@
+' "Hello Sqrt" - v0.24-Beweisprogramm (siehe NOVALANG_SPEC_v0.24.md):
+' beweist die ECHTE sqrtsd-Hardwareinstruktion sowohl als ERSTER Term
+' (direkt in XMM0) als auch als SPAETERER Term einer Kette (XMM1 +
+' Register-Register-Verknuepfung, siehe codegen_x86.c emit_dbl_expr()).
+'
+' a = Sqrt(16.0) = 4.0 (Sqrt als ERSTER Term)
+' b = 1.0 + Sqrt(9.0) = 1.0 + 3.0 = 4.0 (Sqrt als SPAETERER Term)
+' truncated = ToInt(a) + ToInt(b) waere ambig (keine Mehrfachpruefung
+' hier), daher getrennt geprueft.
+Module HelloSqrt
+
+Function Main() As Int32
+    Dim a As Double = 0.0
+    a = Sqrt(16.0)
+    Dim b As Double = 0.0
+    b = 1.0 + Sqrt(9.0)
+
+    Dim ta As Integer = 0
+    ta = ToInt(a)
+    Dim tb As Integer = 0
+    tb = ToInt(b)
+
+    If ta = 4 Then
+        If tb = 4 Then
+            Console.WriteLine("sqrt intrinsic is correct")
+        Else
+            Console.WriteLine("sqrt intrinsic is WRONG (chained term)")
+        End If
+    Else
+        Console.WriteLine("sqrt intrinsic is WRONG (first term)")
+    End If
+    Return 0
+End Function
+
+End Module

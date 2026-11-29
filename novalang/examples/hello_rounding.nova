@@ -1,0 +1,161 @@
+' "Hello Rounding" - Beweisprogramm fuer Nova.Math/Rounding.nova (siehe
+' toolchain/nova-stdlib/src/Math/Rounding.nova): beweist Floor/Ceiling/
+' Round/Truncate ueber positive UND negative, ganze UND gebrochene Werte.
+'
+' Floor(2.7) = 2.0, Floor(-2.7) = -3.0
+' Ceiling(2.3) = 3.0, Ceiling(-2.3) = -2.0
+' Round(2.5) = 3.0 ("Round Half Up"), Round(-2.5) = -2.0
+' Truncate(-2.7) = -2.0
+' Alle *10 skaliert und per ToInt geprueft.
+Module HelloRounding
+
+Function Main() As Int32
+    Dim p27 As Double = 2.7
+    Dim n27 As Double = 0.0
+    n27 = 0.0 - p27
+
+    Dim floorP As Double = 0.0
+    floorP = Floor(p27)
+    Dim floorPScaled As Double = 0.0
+    floorPScaled = floorP * 10.0
+    Dim floorPInt As Integer = 0
+    floorPInt = ToInt(floorPScaled)
+
+    Dim floorN As Double = 0.0
+    floorN = Floor(n27)
+    Dim floorNScaled As Double = 0.0
+    floorNScaled = floorN * 10.0
+    Dim floorNInt As Integer = 0
+    floorNInt = ToInt(floorNScaled)
+
+    Dim p23 As Double = 2.3
+    Dim n23 As Double = 0.0
+    n23 = 0.0 - p23
+
+    Dim ceilP As Double = 0.0
+    ceilP = Ceiling(p23)
+    Dim ceilPScaled As Double = 0.0
+    ceilPScaled = ceilP * 10.0
+    Dim ceilPInt As Integer = 0
+    ceilPInt = ToInt(ceilPScaled)
+
+    Dim ceilN As Double = 0.0
+    ceilN = Ceiling(n23)
+    Dim ceilNScaled As Double = 0.0
+    ceilNScaled = ceilN * 10.0
+    Dim ceilNInt As Integer = 0
+    ceilNInt = ToInt(ceilNScaled)
+
+    Dim p25 As Double = 2.5
+    Dim n25 As Double = 0.0
+    n25 = 0.0 - p25
+
+    Dim roundP As Double = 0.0
+    roundP = Round(p25)
+    Dim roundPScaled As Double = 0.0
+    roundPScaled = roundP * 10.0
+    Dim roundPInt As Integer = 0
+    roundPInt = ToInt(roundPScaled)
+
+    Dim roundN As Double = 0.0
+    roundN = Round(n25)
+    Dim roundNScaled As Double = 0.0
+    roundNScaled = roundN * 10.0
+    Dim roundNInt As Integer = 0
+    roundNInt = ToInt(roundNScaled)
+
+    Dim truncN As Double = 0.0
+    truncN = Truncate(n27)
+    Dim truncNScaled As Double = 0.0
+    truncNScaled = truncN * 10.0
+    Dim truncNInt As Integer = 0
+    truncNInt = ToInt(truncNScaled)
+
+    Dim negThirty As Integer = 0
+    negThirty = 0 - 30
+    Dim negTwenty As Integer = 0
+    negTwenty = 0 - 20
+
+    If floorPInt = 20 Then
+        If floorNInt = negThirty Then
+            If ceilPInt = 30 Then
+                If ceilNInt = negTwenty Then
+                    If roundPInt = 30 Then
+                        If roundNInt = negTwenty Then
+                            If truncNInt = negTwenty Then
+                                Console.WriteLine("rounding is correct")
+                            Else
+                                Console.WriteLine("rounding is WRONG (truncate)")
+                            End If
+                        Else
+                            Console.WriteLine("rounding is WRONG (round neg)")
+                        End If
+                    Else
+                        Console.WriteLine("rounding is WRONG (round pos)")
+                    End If
+                Else
+                    Console.WriteLine("rounding is WRONG (ceiling neg)")
+                End If
+            Else
+                Console.WriteLine("rounding is WRONG (ceiling pos)")
+            End If
+        Else
+            Console.WriteLine("rounding is WRONG (floor neg)")
+        End If
+    Else
+        Console.WriteLine("rounding is WRONG (floor pos)")
+    End If
+    Return 0
+End Function
+
+Function Truncate(x As Double) As Double
+    Dim tIntVal As Integer = 0
+    tIntVal = ToInt(x)
+    Dim tResult As Double = 0.0
+    tResult = ToDouble(tIntVal)
+    Return tResult
+End Function
+
+Function Floor(x As Double) As Double
+    Dim flIntVal As Integer = 0
+    flIntVal = ToInt(x)
+    Dim flTruncD As Double = 0.0
+    flTruncD = ToDouble(flIntVal)
+    Dim flFrac As Double = 0.0
+    flFrac = x - flTruncD
+    Dim flFracScaled As Double = 0.0
+    flFracScaled = flFrac * 1000000000.0
+    Dim flFracInt As Integer = 0
+    flFracInt = ToInt(flFracScaled)
+    If flFracInt < 0 Then
+        Return flTruncD - 1.0
+    End If
+    Return flTruncD
+End Function
+
+Function Ceiling(x As Double) As Double
+    Dim ceIntVal As Integer = 0
+    ceIntVal = ToInt(x)
+    Dim ceTruncD As Double = 0.0
+    ceTruncD = ToDouble(ceIntVal)
+    Dim ceFrac As Double = 0.0
+    ceFrac = x - ceTruncD
+    Dim ceFracScaled As Double = 0.0
+    ceFracScaled = ceFrac * 1000000000.0
+    Dim ceFracInt As Integer = 0
+    ceFracInt = ToInt(ceFracScaled)
+    If ceFracInt > 0 Then
+        Return ceTruncD + 1.0
+    End If
+    Return ceTruncD
+End Function
+
+Function Round(x As Double) As Double
+    Dim rdShifted As Double = 0.0
+    rdShifted = x + 0.5
+    Dim rdResult As Double = 0.0
+    rdResult = Floor(rdShifted)
+    Return rdResult
+End Function
+
+End Module

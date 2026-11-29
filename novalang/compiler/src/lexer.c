@@ -84,6 +84,7 @@ NcToken nc_lexer_next(NcLexer *lx) {
     if (c == '-') { advance(lx); tok.kind = TOK_MINUS; return tok; }
     if (c == '*') { advance(lx); tok.kind = TOK_STAR; return tok; }
     if (c == '/') { advance(lx); tok.kind = TOK_SLASH; return tok; }
+    if (c == '%') { advance(lx); tok.kind = TOK_PERCENT; return tok; }
     if (c == '<') {
         advance(lx);
         if (peek(lx) == '>') { advance(lx); tok.kind = TOK_NE; return tok; }

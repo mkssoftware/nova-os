@@ -1,0 +1,48 @@
+' "Hello Constants" - v0.23-Beweisprogramm fuer Nova.Math-Konstanten
+' (siehe toolchain/nova-stdlib/src/Math/Constants.nova): beweist, dass
+' eine parameterlose Double-Rueckgabe-Function (seit v0.23, siehe
+' NOVALANG_SPEC_v0.23.md) tatsaechlich den echten IEEE-754-Konstanten-
+' wert liefert - der Weg, auf dem Nova.Math seine mathematischen
+' Konstanten ueber Modulgrenzen hinweg bereitstellt (echte Const-Double-
+' Variablen sind seit v0.20 rein compile-time, siehe deren Kommentar).
+'
+' piScaled = ToInt(PI() * 1000.0) = 3141
+' degScaled = ToInt(DegToRad() * 1000000.0) = 17453
+Module HelloConstants
+
+Function Main() As Int32
+    Dim piVal As Double = 0.0
+    piVal = PI()
+    Dim piScaledD As Double = 0.0
+    piScaledD = piVal * 1000.0
+    Dim piScaled As Integer = 0
+    piScaled = ToInt(piScaledD)
+
+    Dim degVal As Double = 0.0
+    degVal = DegToRad()
+    Dim degScaledD As Double = 0.0
+    degScaledD = degVal * 1000000.0
+    Dim degScaled As Integer = 0
+    degScaled = ToInt(degScaledD)
+
+    If piScaled = 3141 Then
+        If degScaled = 17453 Then
+            Console.WriteLine("math constants are correct")
+        Else
+            Console.WriteLine("math constants are WRONG (DegToRad)")
+        End If
+    Else
+        Console.WriteLine("math constants are WRONG (PI)")
+    End If
+    Return 0
+End Function
+
+Function PI() As Double
+    Return 3.14159265358979323846
+End Function
+
+Function DegToRad() As Double
+    Return 0.01745329251994329577
+End Function
+
+End Module

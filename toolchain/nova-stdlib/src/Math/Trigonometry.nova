@@ -1,0 +1,191 @@
+' Trigonometry.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Trigonometrische Funktionen" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 6 - EIGENE Datei pro
+' Funktionsgruppe).
+'
+' x86 SSE2 kennt KEINE Sin/Cos-Instruktion (nur die aeltere x87-FPU hat
+' FSIN/FCOS/FSINCOS - NovaLang hat bisher NUR SSE2-Codegenerierung,
+' keine x87, siehe NOVALANG_SPEC_v0.22.md). Sin/Cos sind deshalb ECHTE,
+' reine NovaLang-Implementierungen per Taylor-Reihe (x - x^3/3! +
+' x^5/5! - ...), unter Ausnutzung der seit v0.22/v0.25/v0.26 vorhandenen
+' Double-/Integer-Arithmetik - KEIN Compiler-Intrinsic noetig.
+'
+' Manuell bis zum x^14/x^15-Glied entrollt (KEINE Schleife): der Nenner
+' (2k)(2k+1) einer Schleifeniteration ist deshalb ein COMPILE-ZEIT-
+' bekanntes Literal statt aus einem Laufzeit-Zaehler gebildet.
+'
+' ARGUMENTBEREICHSREDUKTION (NEU, vorher bewusst offen gelassen - siehe
+' Git-Historie dieser Datei): die Taylor-Reihe allein konvergiert nur fuer
+' |x| bis knapp ueber Pi gut. WrapToPi(x) bringt JEDES x per echter
+' ToDouble(IntExpr)-Bruecke (NovaLang v0.26, NOVALANG_SPEC_v0.26.md) auf
+' den aequivalenten Wert im Bereich (-Pi, Pi] (Rundung von x/2*Pi auf die
+' naechste Ganzzahl N, dann x - N*2*Pi) - DANACH erst greift die
+' Taylor-Reihe (SinCore/CosCore), jetzt fuer BELIEBIGE x korrekt (begrenzt
+' nur durch IEEE-754-Double-Praezision bei sehr grossen |x|, da dort die
+' Subtraktion N*2*Pi selbst ungenau wird - ein bekanntes, inhaerentes
+' Problem jeder Gleitkomma-Bereichsreduktion, kein NovaLang-spezifischer
+' Mangel). Rundung nutzt dieselbe skalierte-Ganzzahl-Floor-Technik wie
+' Math/Rounding.nova (dort als eigene Funktion exportiert; hier als
+' LOKALE Kopie, da NovaLang noch keinen Cross-Library-Funktionsimport auf
+' Quellcode-Ebene kennt - jede .nova-Datei bleibt eigenstaendig
+' kompilierbar, siehe novalang/examples/hello_rounding.nova fuer dasselbe
+' Muster).
+'
+' Installiert unter /System/libary/standart/Math/Trigonometry.nlm.
+Module Trigonometry
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' WrapToPi(x): bringt x auf den aequivalenten Winkel im Bereich
+    ' (-Pi, Pi] (Reduktion modulo 2*Pi, Rundung zur naechsten Ganzzahl).
+    Function WrapToPi(x As Double) As Double
+        Dim wTwoPi As Double = 6.283185307179586
+        Dim wQuotient As Double = 0.0
+        wQuotient = x / wTwoPi
+
+        ' Rundung von wQuotient auf die naechste Ganzzahl wN (Floor(q+0.5),
+        ' identisches Verfahren wie Rounding.Round/Rounding.Floor).
+        Dim wShifted As Double = 0.0
+        wShifted = wQuotient + 0.5
+        Dim wIntVal As Integer = 0
+        wIntVal = ToInt(wShifted)
+        Dim wTruncD As Double = 0.0
+        wTruncD = ToDouble(wIntVal)
+        Dim wFrac As Double = 0.0
+        wFrac = wShifted - wTruncD
+        Dim wFracScaled As Double = 0.0
+        wFracScaled = wFrac * 1000000000.0
+        Dim wFracInt As Integer = 0
+        wFracInt = ToInt(wFracScaled)
+        Dim wN As Double = 0.0
+        wN = wTruncD
+        If wFracInt < 0 Then
+            wN = wTruncD - 1.0
+        End If
+
+        ' WICHTIG: NovaLang-DblExpr hat KEINE Operatorprioritaet (strikt
+        ' links nach rechts, siehe NOVALANG_SPEC_v0.22.md) - "x - wN *
+        ' wTwoPi" wuerde als "(x - wN) * wTwoPi" kompilieren, NICHT wie in
+        ' C/Mathematik ueblich als "x - (wN * wTwoPi)". Deshalb Produkt in
+        ' eine eigene Variable vorab berechnen.
+        Dim wNTimesTwoPi As Double = 0.0
+        wNTimesTwoPi = wN * wTwoPi
+        Dim wResult As Double = 0.0
+        wResult = x - wNTimesTwoPi
+        Return wResult
+    End Function
+
+    ' SinCore(x): Taylor-Reihe bis x^15/15! - NUR fuer bereits per
+    ' WrapToPi() reduziertes x (|x| <= Pi) genau. Kein eigener Export,
+    ' bleibt interne Hilfsfunktion von Sin().
+    Function SinCore(x As Double) As Double
+        Dim sinX2 As Double = 0.0
+        sinX2 = x * x
+        Dim sinX3 As Double = 0.0
+        sinX3 = sinX2 * x
+        Dim sinX5 As Double = 0.0
+        sinX5 = sinX3 * sinX2
+        Dim sinX7 As Double = 0.0
+        sinX7 = sinX5 * sinX2
+        Dim sinX9 As Double = 0.0
+        sinX9 = sinX7 * sinX2
+        Dim sinX11 As Double = 0.0
+        sinX11 = sinX9 * sinX2
+        Dim sinX13 As Double = 0.0
+        sinX13 = sinX11 * sinX2
+        Dim sinX15 As Double = 0.0
+        sinX15 = sinX13 * sinX2
+
+        Dim sinTerm3 As Double = 0.0
+        sinTerm3 = sinX3 / 6.0
+        Dim sinTerm5 As Double = 0.0
+        sinTerm5 = sinX5 / 120.0
+        Dim sinTerm7 As Double = 0.0
+        sinTerm7 = sinX7 / 5040.0
+        Dim sinTerm9 As Double = 0.0
+        sinTerm9 = sinX9 / 362880.0
+        Dim sinTerm11 As Double = 0.0
+        sinTerm11 = sinX11 / 39916800.0
+        Dim sinTerm13 As Double = 0.0
+        sinTerm13 = sinX13 / 6227020800.0
+        Dim sinTerm15 As Double = 0.0
+        sinTerm15 = sinX15 / 1307674368000.0
+
+        Dim sinResult As Double = 0.0
+        sinResult = x
+        sinResult = sinResult - sinTerm3
+        sinResult = sinResult + sinTerm5
+        sinResult = sinResult - sinTerm7
+        sinResult = sinResult + sinTerm9
+        sinResult = sinResult - sinTerm11
+        sinResult = sinResult + sinTerm13
+        sinResult = sinResult - sinTerm15
+        Return sinResult
+    End Function
+
+    ' CosCore(x): Taylor-Reihe bis x^14/14! - NUR fuer bereits per
+    ' WrapToPi() reduziertes x (|x| <= Pi) genau. Kein eigener Export,
+    ' bleibt interne Hilfsfunktion von Cos().
+    Function CosCore(x As Double) As Double
+        Dim cosX2 As Double = 0.0
+        cosX2 = x * x
+        Dim cosX4 As Double = 0.0
+        cosX4 = cosX2 * cosX2
+        Dim cosX6 As Double = 0.0
+        cosX6 = cosX4 * cosX2
+        Dim cosX8 As Double = 0.0
+        cosX8 = cosX6 * cosX2
+        Dim cosX10 As Double = 0.0
+        cosX10 = cosX8 * cosX2
+        Dim cosX12 As Double = 0.0
+        cosX12 = cosX10 * cosX2
+        Dim cosX14 As Double = 0.0
+        cosX14 = cosX12 * cosX2
+
+        Dim cosTerm2 As Double = 0.0
+        cosTerm2 = cosX2 / 2.0
+        Dim cosTerm4 As Double = 0.0
+        cosTerm4 = cosX4 / 24.0
+        Dim cosTerm6 As Double = 0.0
+        cosTerm6 = cosX6 / 720.0
+        Dim cosTerm8 As Double = 0.0
+        cosTerm8 = cosX8 / 40320.0
+        Dim cosTerm10 As Double = 0.0
+        cosTerm10 = cosX10 / 3628800.0
+        Dim cosTerm12 As Double = 0.0
+        cosTerm12 = cosX12 / 479001600.0
+        Dim cosTerm14 As Double = 0.0
+        cosTerm14 = cosX14 / 87178291200.0
+
+        Dim cosResult As Double = 1.0
+        cosResult = cosResult - cosTerm2
+        cosResult = cosResult + cosTerm4
+        cosResult = cosResult - cosTerm6
+        cosResult = cosResult + cosTerm8
+        cosResult = cosResult - cosTerm10
+        cosResult = cosResult + cosTerm12
+        cosResult = cosResult - cosTerm14
+        Return cosResult
+    End Function
+
+    ' Sin(x): Sinus fuer BELIEBIGES x (WrapToPi-Bereichsreduktion +
+    ' SinCore-Taylor-Reihe, siehe Dateikopf-Kommentar).
+    Function Sin(x As Double) As Double
+        Dim sinWrapped As Double = 0.0
+        sinWrapped = WrapToPi(x)
+        Dim sinFinal As Double = 0.0
+        sinFinal = SinCore(sinWrapped)
+        Return sinFinal
+    End Function
+
+    ' Cos(x): Kosinus fuer BELIEBIGES x (WrapToPi-Bereichsreduktion +
+    ' CosCore-Taylor-Reihe, siehe Dateikopf-Kommentar).
+    Function Cos(x As Double) As Double
+        Dim cosWrapped As Double = 0.0
+        cosWrapped = WrapToPi(x)
+        Dim cosFinal As Double = 0.0
+        cosFinal = CosCore(cosWrapped)
+        Return cosFinal
+    End Function
+End Module

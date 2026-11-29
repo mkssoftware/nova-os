@@ -26,8 +26,9 @@ typedef enum NcTokenKind {
     TOK_EQUALS, /* '=' - Zuweisung UND Vergleich "=" (v0.2/v0.3) */
     TOK_PLUS,   /* '+' - siehe NOVALANG_SPEC_v0.3.md */
     TOK_MINUS,  /* '-' */
-    TOK_STAR,   /* '*' (v0.22, siehe NOVALANG_SPEC_v0.22.md - NUR fuer DblExpr) */
-    TOK_SLASH,  /* '/' (v0.22, siehe NOVALANG_SPEC_v0.22.md - NUR fuer DblExpr) */
+    TOK_STAR,   /* '*' (v0.22 fuer DblExpr, v0.25 auch fuer IntExpr - siehe NOVALANG_SPEC_v0.22.md/v0.25.md) */
+    TOK_SLASH,  /* '/' (v0.22 fuer DblExpr, v0.25 auch fuer IntExpr) */
+    TOK_PERCENT, /* '%' (v0.25, siehe NOVALANG_SPEC_v0.25.md) - NUR fuer IntExpr (Mod), Double kennt keinen Modulo */
     TOK_LT,     /* '<' */
     TOK_GT,     /* '>' */
     TOK_NE,     /* '<>' */

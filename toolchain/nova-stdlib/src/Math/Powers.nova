@@ -1,0 +1,62 @@
+' Powers.nova - Nova Standard Library, Kategorie "Math", Funktionsgruppe
+' "Potenzen und Wurzeln" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 4 - EIGENE Datei pro Funktionsgruppe, analog zu
+' Math/Basic.nova).
+'
+' Nutzt die ECHTE sqrtsd-Hardwareinstruktion (NovaLang v0.23/v0.24, siehe
+' NOVALANG_SPEC_v0.23.md/v0.24.md) fuer Sqrt - KEINE erfundene Software-
+' Annaeherung. Installiert unter /System/libary/standart/Math/Powers.nlm.
+'
+' Aus Abschnitt 4 der Spezifikation BEWUSST NOCH NICHT enthalten (echte
+' fehlende Sprach-/Hardwaregrundlage, nicht als Dummy nachgebaut):
+'   - Pow (beliebiger Exponent), Exp, Exp2, Exp10, ExpM1: brauchen
+'     entweder eine allgemeine Exponentialfunktions-Implementierung
+'     (Taylor-Reihe/Bereichsreduktion in NovaLang) oder eine x87-
+'     Instruktion (F2XM1/FYL2X existieren, aber NovaLang hat noch keine
+'     x87-Codegenerierung, nur SSE2) - eigener, groesserer Baustein.
+'   - Cbrt, Root (n-te Wurzel): brauchen Pow/Exp als Baustein.
+Module Powers
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Sqrt(x): Quadratwurzel - echte sqrtsd-Hardwareinstruktion.
+    Function Sqrt(x As Double) As Double
+        Return Sqrt(x)
+    End Function
+
+    ' Square(x): x zum Quadrat.
+    Function Square(x As Double) As Double
+        Return x * x
+    End Function
+
+    ' Cube(x): x zur dritten Potenz.
+    Function Cube(x As Double) As Double
+        Return x * x * x
+    End Function
+
+    ' Reciprocal(x): Kehrwert von x.
+    Function Reciprocal(x As Double) As Double
+        Return 1.0 / x
+    End Function
+
+    ' ReciprocalSqrt(x): Kehrwert der Quadratwurzel von x.
+    Function ReciprocalSqrt(x As Double) As Double
+        Dim s As Double = 0.0
+        s = Sqrt(x)
+        Return 1.0 / s
+    End Function
+
+    ' Hypot(x, y): Hypotenuse (Quadratwurzel von x^2 + y^2) - OHNE
+    ' verschachtelten Ausdruck in Sqrt(...) (siehe NOVALANG_SPEC_v0.24.md
+    ' Grenzen): x^2 und y^2 werden ERST in eigene Variablen berechnet.
+    Function Hypot(x As Double, y As Double) As Double
+        Dim xSq As Double = 0.0
+        xSq = x * x
+        Dim ySq As Double = 0.0
+        ySq = y * y
+        Dim sumSq As Double = 0.0
+        sumSq = xSq + ySq
+        Return Sqrt(sumSq)
+    End Function
+End Module

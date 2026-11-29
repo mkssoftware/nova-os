@@ -75,8 +75,37 @@ typedef struct NcDblTerm {
     int        is_var;     /* 0 = Literal (in `literal`), 1 = Double-Variable (in `var_index`) */
     double     literal;
     uint32_t   var_index;  /* Index in mod->dbl_var_* */
+    /* v0.24 (siehe NOVALANG_SPEC_v0.24.md): "Sqrt(Literal|Variable)" -
+       ECHTE sqrtsd-Hardwareinstruktion statt einer erfundenen/fehlenden
+       Implementierung. is_var/literal/var_index (oben) beschreiben dann
+       das EINE Sqrt-Argument (bewusst KEIN verschachtelter Ausdruck -
+       "Sqrt(a*a+b*b)" braucht einen Dim-Zwischenschritt, siehe Spec),
+       GENAU wie bei einem normalen Term. */
+    int        is_sqrt;
+    /* v0.26 (siehe NOVALANG_SPEC_v0.26.md): "ToDouble(IntExpr)" - ECHTE
+       cvtsi2sd-Hardwareinstruktion, die Umkehrung von ToInt() (v0.22).
+       ANDERS als is_sqrt darf das Argument ein BELIEBIGER IntExpr sein
+       (nicht nur ein einzelner Wert) - gebraucht fuer Floor/Ceiling/
+       Round/Truncate (brauchen eine Ganzzahl-Zwischenberechnung, die
+       danach zurueck nach Double konvertiert wird), siehe toolchain/
+       nova-stdlib/src/Math/Rounding.nova. */
+    int        is_to_double;
+    struct NcIntTerm *to_double_expr;
     struct NcDblTerm *next;
 } NcDblTerm;
+
+/* Ein einzelner Double-Funktionsaufruf-/Rueckgabe-Operand (v0.23, siehe
+   NOVALANG_SPEC_v0.23.md) - GENAU EIN Wert (Literal/Int-Literal
+   promoviert/Double-Variable), KEIN verschachtelter Ausdruck, analog zu
+   NcSysArg fuer Integer-Argumente (siehe dessen Kommentar zur
+   Registerkonflikt-Vermeidung - hier: Vermeidung einer komplexen
+   XMM-Zwischenauswertung waehrend mehrere Argumente nacheinander in
+   ihre Parameter-Slots geschrieben werden). */
+typedef struct NcDblArg {
+    int      is_var;
+    double   literal;
+    uint32_t var_index; /* Index in mod->dbl_var_*, nur gueltig wenn is_var */
+} NcDblArg;
 
 /* Vergleichsoperatoren fuer "If lhs <op> rhs Then" (siehe Parser). */
 typedef enum NcCmpOp {
@@ -133,14 +162,34 @@ typedef struct NcStmt {
     /* STMT_ASSIGN_CALL (v0.9, siehe NOVALANG_SPEC_v0.9.md): "x =
        FuncName(arg1, ...)" - teilt sich assign_var_index mit
        STMT_ASSIGN_INT/_SYSCALL fuer den Rueckgabewert (EAX nach dem
-       `call`). call_func_index indiziert mod->functions[]. */
+       `call`). call_func_index indiziert mod->functions[].
+       v0.23 (siehe NOVALANG_SPEC_v0.23.md, Double-Funktionsparameter/
+       -Rueckgabewerte): call_arg_is_double[i] entscheidet PRO
+       Argumentposition, ob call_args[i] (Integer, unveraendert) oder
+       call_dbl_args[i] (NEU, Double) gueltig ist - ein Aufruf darf
+       Integer- und Double-Argumente mischen, je nachdem, was die
+       aufgerufene Function an dieser Position deklariert.
+       assign_is_double entscheidet, ob der Rueckgabewert (bei 1: XMM0
+       per movsd, bei 0: EAX wie bisher) in einen Double-Slot
+       (assign_var_index indiziert dann dbl_var_* statt int_var_*)
+       geschrieben wird - siehe parse_assign_dbl()/emit_stmt_list(). */
     uint32_t   call_func_index;
     NcSysArg   call_args[8];
+    int        call_arg_is_double[8];
+    NcDblArg   call_dbl_args[8];
     uint32_t   call_arg_count;
+    int        assign_is_double;
 
     /* STMT_FUNC_RETURN (v0.9): echter Funktionsrueckgabewert, beliebiger
-       IntExpr (nicht nur ein Literal wie bei Mains STMT_RETURN). */
+       IntExpr (nicht nur ein Literal wie bei Mains STMT_RETURN).
+       v0.23: return_is_double entscheidet, ob return_expr (Integer,
+       EAX+ret, unveraendert) oder return_dexpr (NEU, Double, XMM0+ret)
+       gueltig ist - vom Rueckgabetyp der umschliessenden Function
+       bestimmt (siehe NcFunction::returns_double), nicht frei waehlbar
+       innerhalb einer Function. */
     NcIntTerm *return_expr;
+    int        return_is_double;
+    NcDblTerm *return_dexpr;
 
     /* STMT_IF UND STMT_WHILE (v0.6, siehe NOVALANG_SPEC_v0.6.md) - beide
        teilen sich diese Felder, da ihre Bedingung syntaktisch und
@@ -182,9 +231,11 @@ typedef struct NcStmt {
 typedef struct NcFunction {
     char      *name;
     NcStmt    *body; /* verkettete Liste */
-    uint32_t   param_var_index[8]; /* Indizes in mod->int_var_*, in Aufrufreihenfolge */
+    uint32_t   param_var_index[8]; /* Index in mod->int_var_* ODER mod->dbl_var_*, je nach param_is_double[i] */
+    int        param_is_double[8]; /* v0.23 (siehe NOVALANG_SPEC_v0.23.md): 1 = Double-Parameter (dbl_var_*), 0 = Integer-Parameter (int_var_*, wie bisher) */
     uint32_t   param_count;
     int        is_main; /* 1 fuer die Entry-Point-Function (immer die ERSTE im Modul) */
+    int        returns_double; /* v0.23: 1 = "As Double" (XMM0+ret), 0 = "As Int32" (EAX+ret, unveraendert) */
 } NcFunction;
 
 typedef struct NcModule {
@@ -243,8 +294,12 @@ typedef struct NcModule {
        nicht gegenseitig verschieben. KEINE eigene Const-Variante in
        dieser Version (eine schreibbare Laufzeit-Variable ist bereits
        der Zweck; eine Double-Const bleibt weiterhin double_var_* oben). */
-    char      *dbl_var_names[32];
-    double     dbl_var_initial[32];
+    /* Limit 128 statt urspruenglich 32 (v0.26, siehe NOVALANG_SPEC_v0.22.md-
+       Grenze) - manuell entrollte Taylor-Reihen (z.B. Sin/Cos, siehe
+       toolchain/nova-stdlib/src/Math/Trigonometry.nova) brauchen pro
+       Function leicht 15-20 lokale Double-Variablen fuer Zwischenwerte. */
+    char      *dbl_var_names[128];
+    double     dbl_var_initial[128];
     uint32_t   dbl_var_count;
 
     /* Byte-Puffer fuer Syscall-Argument-Structs (v0.5, siehe

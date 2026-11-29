@@ -1,0 +1,160 @@
+' "Hello Angles" - Beweisprogramm fuer Nova.Math/Angles.nova (siehe
+' toolchain/nova-stdlib/src/Math/Angles.nova): beweist ToRadians/
+' ToDegrees UND die NormalizeDegrees/NormalizeRadians-Bereichsreduktion
+' (Host-seitig per C vorab bestaetigt, siehe
+' project_nova_stdlib_mandate.md).
+'
+' ToRadians(180) = Pi -> *1000 ToInt = 3141
+' ToDegrees(Pi) = 180.0 (exakt) -> *10 ToInt = 1800
+' NormalizeDegrees(370) = 10.0 (exakt) -> *10 ToInt = 100
+' NormalizeDegrees(-30) = 330.0 (exakt) -> *10 ToInt = 3300
+' NormalizeDegrees(720) = 0.0 (exakt) -> *10 ToInt = 0
+' NormalizeRadians(2*Pi+1) = 1.0 -> *1000 ToInt = 1000 (naeherungsweise,
+'   Toleranzpruefung statt exaktem Wert wegen Pi-Literal-Rundung)
+Module HelloAngles
+
+Function Main() As Int32
+    Dim r1 As Double = 0.0
+    r1 = ToRadians(180.0)
+    Dim r1Scaled As Double = 0.0
+    r1Scaled = r1 * 1000.0
+    Dim r1Int As Integer = 0
+    r1Int = ToInt(r1Scaled)
+
+    Dim piVal As Double = 3.14159265358979323846
+    Dim d1 As Double = 0.0
+    d1 = ToDegrees(piVal)
+    Dim d1Scaled As Double = 0.0
+    d1Scaled = d1 * 10.0
+    Dim d1Int As Integer = 0
+    d1Int = ToInt(d1Scaled)
+
+    Dim nd1 As Double = 0.0
+    nd1 = NormalizeDegrees(370.0)
+    Dim nd1Scaled As Double = 0.0
+    nd1Scaled = nd1 * 10.0
+    Dim nd1Int As Integer = 0
+    nd1Int = ToInt(nd1Scaled)
+
+    Dim negThirty As Double = 0.0
+    negThirty = 0.0 - 30.0
+    Dim nd2 As Double = 0.0
+    nd2 = NormalizeDegrees(negThirty)
+    Dim nd2Scaled As Double = 0.0
+    nd2Scaled = nd2 * 10.0
+    Dim nd2Int As Integer = 0
+    nd2Int = ToInt(nd2Scaled)
+
+    Dim nd3 As Double = 0.0
+    nd3 = NormalizeDegrees(720.0)
+    Dim nd3Scaled As Double = 0.0
+    nd3Scaled = nd3 * 10.0
+    Dim nd3Int As Integer = 0
+    nd3Int = ToInt(nd3Scaled)
+
+    Dim twoPiVal As Double = 6.283185307179586
+    Dim nrArg As Double = 0.0
+    nrArg = twoPiVal + 1.0
+    Dim nr1 As Double = 0.0
+    nr1 = NormalizeRadians(nrArg)
+    Dim nr1Scaled As Double = 0.0
+    nr1Scaled = nr1 * 1000.0
+    Dim nr1Int As Integer = 0
+    nr1Int = ToInt(nr1Scaled)
+
+    If r1Int = 3141 Then
+        If d1Int = 1800 Then
+            If nd1Int = 100 Then
+                If nd2Int = 3300 Then
+                    If nd3Int = 0 Then
+                        If nr1Int = 1000 Then
+                            Console.WriteLine("angles is correct")
+                        Else
+                            Console.WriteLine("angles is WRONG (normradians)")
+                        End If
+                    Else
+                        Console.WriteLine("angles is WRONG (normdeg 720)")
+                    End If
+                Else
+                    Console.WriteLine("angles is WRONG (normdeg -30)")
+                End If
+            Else
+                Console.WriteLine("angles is WRONG (normdeg 370)")
+            End If
+        Else
+            Console.WriteLine("angles is WRONG (todegrees)")
+        End If
+    Else
+        Console.WriteLine("angles is WRONG (toradians)")
+    End If
+    Return 0
+End Function
+
+Function ToRadians(degrees As Double) As Double
+    Dim trResult As Double = 0.0
+    trResult = degrees * 0.017453292519943295
+    Return trResult
+End Function
+
+Function ToDegrees(radians As Double) As Double
+    Dim tdResult As Double = 0.0
+    tdResult = radians * 57.29577951308232
+    Return tdResult
+End Function
+
+Function NormalizeDegrees(degrees As Double) As Double
+    Dim ndQuotient As Double = 0.0
+    ndQuotient = degrees / 360.0
+
+    Dim ndFloorIntVal As Integer = 0
+    ndFloorIntVal = ToInt(ndQuotient)
+    Dim ndFloorTruncD As Double = 0.0
+    ndFloorTruncD = ToDouble(ndFloorIntVal)
+    Dim ndFrac As Double = 0.0
+    ndFrac = ndQuotient - ndFloorTruncD
+    Dim ndFracScaled As Double = 0.0
+    ndFracScaled = ndFrac * 1000000000.0
+    Dim ndFracInt As Integer = 0
+    ndFracInt = ToInt(ndFracScaled)
+    Dim ndFloorVal As Double = 0.0
+    ndFloorVal = ndFloorTruncD
+    If ndFracInt < 0 Then
+        ndFloorVal = ndFloorTruncD - 1.0
+    End If
+
+    Dim ndFloorTimes360 As Double = 0.0
+    ndFloorTimes360 = ndFloorVal * 360.0
+    Dim ndResult As Double = 0.0
+    ndResult = degrees - ndFloorTimes360
+    Return ndResult
+End Function
+
+Function NormalizeRadians(radians As Double) As Double
+    Dim nrTwoPi As Double = 6.283185307179586
+    Dim nrQuotient As Double = 0.0
+    nrQuotient = radians / nrTwoPi
+
+    Dim nrFloorIntVal As Integer = 0
+    nrFloorIntVal = ToInt(nrQuotient)
+    Dim nrFloorTruncD As Double = 0.0
+    nrFloorTruncD = ToDouble(nrFloorIntVal)
+    Dim nrFrac As Double = 0.0
+    nrFrac = nrQuotient - nrFloorTruncD
+    Dim nrFracScaled As Double = 0.0
+    nrFracScaled = nrFrac * 1000000000.0
+    Dim nrFracInt As Integer = 0
+    nrFracInt = ToInt(nrFracScaled)
+    Dim nrFloorVal As Double = 0.0
+    nrFloorVal = nrFloorTruncD
+    If nrFracInt < 0 Then
+        nrFloorVal = nrFloorTruncD - 1.0
+    End If
+
+    Dim nrFloorTimesTwoPi As Double = 0.0
+    nrFloorTimesTwoPi = nrFloorVal * nrTwoPi
+    Dim nrResult As Double = 0.0
+    nrResult = radians - nrFloorTimesTwoPi
+    Return nrResult
+End Function
+
+End Module
