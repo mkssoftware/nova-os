@@ -7,14 +7,21 @@
 ' NOVALANG_SPEC_v0.23.md/v0.24.md) fuer Sqrt - KEINE erfundene Software-
 ' Annaeherung. Installiert unter /System/libary/standart/Math/Powers.nlm.
 '
-' Aus Abschnitt 4 der Spezifikation BEWUSST NOCH NICHT enthalten (echte
-' fehlende Sprach-/Hardwaregrundlage, nicht als Dummy nachgebaut):
-'   - Pow (beliebiger Exponent), Exp, Exp2, Exp10, ExpM1: brauchen
-'     entweder eine allgemeine Exponentialfunktions-Implementierung
-'     (Taylor-Reihe/Bereichsreduktion in NovaLang) oder eine x87-
-'     Instruktion (F2XM1/FYL2X existieren, aber NovaLang hat noch keine
-'     x87-Codegenerierung, nur SSE2) - eigener, groesserer Baustein.
-'   - Cbrt, Root (n-te Wurzel): brauchen Pow/Exp als Baustein.
+' PowInt(base, exponent) deckt den GANZZAHLIGEN Exponenten-Fall echt ab
+' (Exponentiation durch Quadrieren - While-Schleife + Integer-Division/
+' -Modulo, beide seit v0.25 vorhanden - KEINE Exponentialfunktion
+' noetig). Aus Abschnitt 4 der Spezifikation WEITERHIN BEWUSST NICHT
+' enthalten (echte fehlende Sprach-/Hardwaregrundlage, nicht als Dummy
+' nachgebaut):
+'   - Pow mit BELIEBIGEM (nicht-ganzzahligem) Exponenten, Exp, Exp2,
+'     Exp10, ExpM1: brauchen entweder eine allgemeine Exponential-
+'     funktions-Implementierung (Taylor-Reihe/Bereichsreduktion in
+'     NovaLang) oder eine x87-Instruktion (F2XM1/FYL2X existieren, aber
+'     NovaLang hat noch keine x87-Codegenerierung, nur SSE2) - eigener,
+'     groesserer Baustein.
+'   - Cbrt, Root (n-te Wurzel mit beliebigem n): brauchen Pow/Exp.
+'     EINZELNE Wurzel-Spezialfaelle (z.B. echte Kubikwurzel per Newton-
+'     Raphson, OHNE Pow/Exp) waeren ein eigener, spaeterer Baustein.
 Module Powers
     Function Main() As Int32
         Return 0
@@ -58,5 +65,45 @@ Module Powers
         Dim sumSq As Double = 0.0
         sumSq = xSq + ySq
         Return Sqrt(sumSq)
+    End Function
+
+    ' PowInt(base, exponent): base hoch exponent, fuer JEDEN Ganzzahl-
+    ' Exponenten (auch negativ/0) - Exponentiation durch Quadrieren statt
+    ' naiver Schleife mit exponent Multiplikationen (O(log exponent)
+    ' statt O(exponent)). Bei negativem Exponenten wird am Ende der
+    ' Kehrwert gebildet (base=0 mit negativem Exponenten liefert deshalb
+    ' eine Division durch Null - wie bei den meisten anderen Sprachen
+    ' ueblich, kein Sonderfall).
+    Function PowInt(base As Double, exponent As Integer) As Double
+        Dim piExp As Integer = 0
+        piExp = exponent
+        Dim piNeg As Integer = 0
+        piNeg = 0
+        If piExp < 0 Then
+            piNeg = 1
+            piExp = 0 - piExp
+        End If
+
+        Dim piResult As Double = 0.0
+        piResult = 1.0
+        Dim piBase As Double = 0.0
+        piBase = base
+
+        While piExp > 0
+            Dim piIsOdd As Integer = 0
+            piIsOdd = piExp % 2
+            If piIsOdd = 1 Then
+                piResult = piResult * piBase
+            End If
+            piBase = piBase * piBase
+            piExp = piExp / 2
+        End While
+
+        If piNeg = 1 Then
+            Dim piRecip As Double = 0.0
+            piRecip = 1.0 / piResult
+            Return piRecip
+        End If
+        Return piResult
     End Function
 End Module

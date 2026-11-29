@@ -1,0 +1,102 @@
+' "Hello PowInt" - Beweisprogramm fuer Nova.Math/Powers.nova's NEUE
+' PowInt(base, exponent)-Funktion (Exponentiation durch Quadrieren,
+' siehe toolchain/nova-stdlib/src/Math/Powers.nova): beweist positive,
+' negative UND den Null-Exponenten. Alle Testwerte exakt, Host-seitig
+' per C vorab bestaetigt (siehe project_nova_stdlib_mandate.md).
+' PowInt(3,4)=81, PowInt(2,-2)=0.25 (*100 ToInt=25), PowInt(5,0)=1,
+' PowInt(2,10)=1024, PowInt(-2,3)=-8.
+Module HelloPowInt
+
+Function Main() As Int32
+    Dim r1 As Double = 0.0
+    r1 = PowInt(3.0, 4)
+    Dim r1Int As Integer = 0
+    r1Int = ToInt(r1)
+
+    Dim negTwo As Integer = 0
+    negTwo = 0 - 2
+    Dim r2 As Double = 0.0
+    r2 = PowInt(2.0, negTwo)
+    Dim r2Scaled As Double = 0.0
+    r2Scaled = r2 * 100.0
+    Dim r2Int As Integer = 0
+    r2Int = ToInt(r2Scaled)
+
+    Dim r3 As Double = 0.0
+    r3 = PowInt(5.0, 0)
+    Dim r3Int As Integer = 0
+    r3Int = ToInt(r3)
+
+    Dim r4 As Double = 0.0
+    r4 = PowInt(2.0, 10)
+    Dim r4Int As Integer = 0
+    r4Int = ToInt(r4)
+
+    Dim negTwoD As Double = 0.0
+    negTwoD = 0.0 - 2.0
+    Dim r5 As Double = 0.0
+    r5 = PowInt(negTwoD, 3)
+    Dim r5Int As Integer = 0
+    r5Int = ToInt(r5)
+
+    Dim negEight As Integer = 0
+    negEight = 0 - 8
+
+    If r1Int = 81 Then
+        If r2Int = 25 Then
+            If r3Int = 1 Then
+                If r4Int = 1024 Then
+                    If r5Int = negEight Then
+                        Console.WriteLine("powint is correct")
+                    Else
+                        Console.WriteLine("powint is WRONG (negative base)")
+                    End If
+                Else
+                    Console.WriteLine("powint is WRONG (exponent 10)")
+                End If
+            Else
+                Console.WriteLine("powint is WRONG (exponent 0)")
+            End If
+        Else
+            Console.WriteLine("powint is WRONG (negative exponent)")
+        End If
+    Else
+        Console.WriteLine("powint is WRONG (basic)")
+    End If
+    Return 0
+End Function
+
+Function PowInt(base As Double, exponent As Integer) As Double
+    Dim piExp As Integer = 0
+    piExp = exponent
+    Dim piNeg As Integer = 0
+    piNeg = 0
+    If piExp < 0 Then
+        piNeg = 1
+        piExp = 0 - piExp
+    End If
+
+    Dim piResult As Double = 0.0
+    piResult = 1.0
+    Dim piBase As Double = 0.0
+    piBase = base
+
+    While piExp > 0
+        Dim piIsOdd As Integer = 0
+        piIsOdd = piExp % 2
+        If piIsOdd = 1 Then
+            piResult = piResult * piBase
+        End If
+        piBase = piBase * piBase
+        piExp = piExp / 2
+    End While
+
+    If piNeg = 1 Then
+        Dim piRecip As Double = 0.0
+        piRecip = 1.0 / piResult
+        Return piRecip
+    End If
+    Return piResult
+End Function
+
+End Module

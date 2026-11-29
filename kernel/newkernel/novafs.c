@@ -1045,6 +1045,20 @@ static void novafs_node_insert_at(uint8_t *node, uint32_t index, const uint8_t *
     *(uint16_t *)(node + NFS_N_COUNT) = (uint16_t)(count + 1u);
 }
 
+/* Gegenstueck zu novafs_node_insert_at(): entfernt das Item an Index
+   index aus node (schiebt alle nachfolgenden Items eine Position
+   herunter, zaehlt NFS_N_COUNT herunter). Fuer novafs_cursor_remove()
+   UND novafs_tree_merge_after_remove() (Entfernen eines Separator-
+   Eintrags aus einem Elternknoten nach einem Merge). */
+static void novafs_node_remove_at(uint8_t *node, uint32_t index, uint32_t item_size) {
+    uint32_t count = *(const uint16_t *)(node + NFS_N_COUNT);
+    uint8_t *dst = node + NOVAFS_NODE_HEADER + index * item_size;
+    uint32_t moved = (count - index - 1u) * item_size;
+    for (uint32_t i = 0; i < moved; ++i) dst[i] = dst[i + item_size];
+    for (uint32_t i = 0; i < item_size; ++i) dst[moved + i] = 0;
+    *(uint16_t *)(node + NFS_N_COUNT) = (uint16_t)(count - 1u);
+}
+
 /* Fuegt item sortiert in das Blatt ein, auf das der zuletzt per
    novafs_cursor_seek() positionierte Cursor zeigt - NUR der Fall "Blatt
    hat noch Platz" (Port aus dem Nicht-Split-Zweig von novafs_tree_insert).
@@ -1269,10 +1283,9 @@ int novafs_tree_insert(const novafs_tree_t *tree, const uint8_t *item) {
 }
 
 /* Entfernt das Item an der aktuellen Cursorposition (Port aus
-   novafs_cursor_remove - OHNE Blatt-Zusammenlegen/§125-Merge: das ist im
-   alten ASM bereits ausdruecklich "best-effort, Fehler werden ignoriert"
-   - ein unterlassenes Merge aendert nur die Baumform/Fuellstand, nie die
-   Korrektheit der verbleibenden Daten). 0 = Erfolg. */
+   novafs_cursor_remove). Macht selbst KEIN Blatt-Zusammenlegen - das
+   erledigt novafs_tree_merge_after_remove() direkt danach (siehe dort).
+   0 = Erfolg. */
 static int novafs_cursor_remove(const novafs_tree_t *tree) {
     if (nfs_cur_tree != tree) return -1;
     uint8_t *leaf = novafs_level_page(nfs_path_depth);
@@ -1282,14 +1295,131 @@ static int novafs_cursor_remove(const novafs_tree_t *tree) {
     uint32_t index = nfs_cur_index;
     if (index >= count) return -1;
 
-    uint32_t item_size = tree->item_size;
-    uint8_t *dst = leaf + NOVAFS_NODE_HEADER + index * item_size;
-    uint32_t moved = (count - index - 1u) * item_size;
-    for (uint32_t i = 0; i < moved; ++i) dst[i] = dst[i + item_size];
-    for (uint32_t i = 0; i < item_size; ++i) dst[moved + i] = 0;
-
-    *(uint16_t *)(leaf + NFS_N_COUNT) = (uint16_t)(count - 1u);
+    novafs_node_remove_at(leaf, index, tree->item_size);
     return novafs_node_store(leaf);
+}
+
+/* ===================================================================== */
+/* B+-Baum-Merge-on-Delete (2026-11-29, siehe                            */
+/* feedback_novafs_selftest_mount_corruption.md "Baustein 13"): die      */
+/* Umkehrung von novafs_tree_split_and_insert() oben. Vorher entfernte   */
+/* novafs_cursor_remove() ein Item OHNE jedes Zusammenlegen - "aendert   */
+/* nur die Baumform, nie die Korrektheit" war zwar richtig, aber bei     */
+/* VIELEN wiederholten Loeschungen (z.B. nova_stdlib_install_all()'s     */
+/* frueheres bedingungsloses Loeschen+Neuanlegen JEDER Bibliotheksdatei  */
+/* bei JEDEM Boot) wuchs der Baum dadurch monoton immer weiter, bis er   */
+/* NFS_MAX_HEIGHT saettigte - boot-verifiziert gefunden nach vielen      */
+/* Boot-Testlaeufen in einer Session. Diese Funktion schliesst die       */
+/* Luecke fuer die Zukunft (auch im echten Produktivbetrieb relevant,    */
+/* nicht nur fuer Testlaeufe).                                           */
+/* ===================================================================== */
+
+/* Nach einem erfolgreichen novafs_cursor_remove(tree) aufzurufen (NOCH
+   mit demselben, gueltigen nfs_path_depth/nfs_path_blocks/nfs_path_indices
+   - diese Funktion aendert sie selbst nicht grundlegend um, sie geht nur
+   den Pfad weiter nach oben durch). Faehrt den Pfad von der
+   Entfernungsstelle (Blatt, level=0) aus Ebene fuer Ebene nach OBEN ab;
+   ist der Fuellstand einer Ebene unter max_items/2 gefallen, wird
+   versucht, mit dem RECHTEN, sonst dem LINKEN Nachbarknoten
+   zusammenzulegen (echtes Merge, kein Borrow) - NUR wenn beide
+   zusammen in EINEN Knoten passen. Jedes Merge entfernt einen
+   Separator-Eintrag aus dem Elternknoten, der dadurch selbst
+   unterlaufen sein kann - die Schleife prueft deshalb automatisch eine
+   Ebene hoeher weiter. Hat die Wurzel nach einem Merge nur noch 1 Kind,
+   wird die Baumhoehe um 1 verringert (Umkehrung von
+   novafs_tree_grow_root()). Findet sich KEIN passender Merge-Partner,
+   bleibt der Unterlauf bestehen (wie vorher: aendert nur die Baumform,
+   nie die Korrektheit der Daten) - das ist ein sicherer Fallback, kein
+   Fehler. 0 = Erfolg (auch wenn kein Merge noetig/moeglich war - das ist
+   der Normalfall bei moderater Loeschrate). */
+static int novafs_tree_merge_after_remove(const novafs_tree_t *tree) {
+    if (nfs_cur_tree != tree) return -1;
+    uint32_t depth = nfs_path_depth;
+    uint32_t level = 0u;
+
+    for (;;) {
+        if (depth == 0u) {
+            uint8_t *root = novafs_level_page(0u);
+            if (root == 0) return -1;
+            uint32_t root_level = *(const uint16_t *)(root + NFS_N_LEVEL);
+            uint32_t root_count = *(const uint16_t *)(root + NFS_N_COUNT);
+            if (root_level > 0u && root_count == 1u) {
+                uint32_t only_child_block = *(const uint32_t *)(root + NOVAFS_NODE_HEADER + 16u);
+                uint32_t old_root_block = *(const uint32_t *)(root + NFS_N_BLOCK);
+                novafs_free_block(old_root_block);
+                uint8_t *sb = (uint8_t *)(uintptr_t)nfs_sb_page;
+                *(uint32_t *)(sb + tree->sb_root_offset) = only_child_block;
+                *(uint32_t *)(sb + tree->sb_root_offset + 4u) = 0u;
+                return novafs_superblock_write_primary();
+            }
+            return 0;
+        }
+
+        uint8_t *node = novafs_level_page(depth);
+        if (node == 0) return -1;
+        uint32_t count = *(const uint16_t *)(node + NFS_N_COUNT);
+        uint32_t max_items = (level == 0u) ? tree->max_items : NOVAFS_INNER_MAX;
+        uint32_t min_items = max_items / 2u;
+        if (count >= min_items) return 0;
+
+        uint32_t parent_depth = depth - 1u;
+        uint8_t *parent = novafs_level_page(parent_depth);
+        if (parent == 0) return -1;
+        uint32_t my_index = nfs_path_indices[parent_depth];
+        uint32_t pcount = *(const uint16_t *)(parent + NFS_N_COUNT);
+        uint32_t item_size = (level == 0u) ? tree->item_size : NOVAFS_INNER_ITEM;
+
+        if (nfs_split_sibling_page == 0) {
+            uint32_t numa;
+            nfs_split_sibling_page = pmm_alloc_page(&numa);
+            if (nfs_split_sibling_page == 0) return -1;
+        }
+        uint8_t *sib = (uint8_t *)(uintptr_t)nfs_split_sibling_page;
+
+        int merged = 0;
+        if (my_index + 1u < pcount) {
+            uint32_t sib_block = *(const uint32_t *)(parent + NOVAFS_NODE_HEADER +
+                                                       (my_index + 1u) * NOVAFS_INNER_ITEM + 16u);
+            if (novafs_node_load(sib_block, sib, tree, (int32_t)level) == 0) {
+                uint32_t sib_count = *(const uint16_t *)(sib + NFS_N_COUNT);
+                if (count + sib_count <= max_items) {
+                    for (uint32_t i = 0; i < sib_count; ++i) {
+                        const uint8_t *src = sib + NOVAFS_NODE_HEADER + i * item_size;
+                        novafs_node_insert_at(node, count + i, src, item_size);
+                    }
+                    if (novafs_node_store(node) != 0) return -1;
+                    novafs_free_block(sib_block);
+                    novafs_node_remove_at(parent, my_index + 1u, NOVAFS_INNER_ITEM);
+                    if (novafs_node_store(parent) != 0) return -1;
+                    merged = 1;
+                }
+            }
+        }
+        if (!merged && my_index > 0u) {
+            uint32_t sib_block = *(const uint32_t *)(parent + NOVAFS_NODE_HEADER +
+                                                       (my_index - 1u) * NOVAFS_INNER_ITEM + 16u);
+            if (novafs_node_load(sib_block, sib, tree, (int32_t)level) == 0) {
+                uint32_t sib_count = *(const uint16_t *)(sib + NFS_N_COUNT);
+                if (count + sib_count <= max_items) {
+                    for (uint32_t i = 0; i < count; ++i) {
+                        const uint8_t *src = node + NOVAFS_NODE_HEADER + i * item_size;
+                        novafs_node_insert_at(sib, sib_count + i, src, item_size);
+                    }
+                    if (novafs_node_store(sib) != 0) return -1;
+                    uint32_t my_block = *(const uint32_t *)(node + NFS_N_BLOCK);
+                    novafs_free_block(my_block);
+                    novafs_node_remove_at(parent, my_index, NOVAFS_INNER_ITEM);
+                    if (novafs_node_store(parent) != 0) return -1;
+                    merged = 1;
+                }
+            }
+        }
+
+        if (!merged) return 0;
+
+        depth = parent_depth;
+        level += 1u;
+    }
 }
 
 /* ===================================================================== */
@@ -1954,16 +2084,19 @@ int novafs_delete(uint32_t parent_id, const char *name, uint32_t len) {
         if (count == 0u) return -1;
 
         if (novafs_cursor_remove(&novafs_tree_extent) != 0) return -1;
+        if (novafs_tree_merge_after_remove(&novafs_tree_extent) != 0) return -1;
         for (uint32_t i = 0; i < count; ++i) novafs_free_block(physical + i);
     }
 
     uint8_t obj[NFS_O_ITEM];
     if (novafs_object_find(object_id, obj) != 0) return -1;
     if (novafs_cursor_remove(&novafs_tree_object) != 0) return -1;
+    if (novafs_tree_merge_after_remove(&novafs_tree_object) != 0) return -1;
 
     uint32_t found_id, found_type;
     if (novafs_lookup(parent_id, name, len, &found_id, &found_type) != 0) return -1;
     if (novafs_cursor_remove(&novafs_tree_directory) != 0) return -1;
+    if (novafs_tree_merge_after_remove(&novafs_tree_directory) != 0) return -1;
 
     uint8_t *sb = (uint8_t *)(uintptr_t)nfs_sb_page;
     *(uint32_t *)(sb + NFS_SB_OBJECT_COUNT) = *(const uint32_t *)(sb + NFS_SB_OBJECT_COUNT) - 1u;
@@ -2023,6 +2156,7 @@ int novafs_rename(uint32_t src_parent, const char *src_name, uint32_t src_len, u
     if (novafs_lookup(src_parent, src_name, src_len, &check_id, &check_type) != 0) return -1;
     if (check_id != object_id) return -1;
     if (novafs_cursor_remove(&novafs_tree_directory) != 0) return -1;
+    if (novafs_tree_merge_after_remove(&novafs_tree_directory) != 0) return -1;
 
     uint8_t obj[NFS_O_ITEM];
     if (novafs_object_find(object_id, obj) != 0) return -1;

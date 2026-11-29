@@ -1,0 +1,159 @@
+' "Hello Interpolation" - Beweisprogramm fuer Nova.Math/Interpolation.nova
+' (siehe toolchain/nova-stdlib/src/Math/Interpolation.nova): beweist
+' Lerp/InverseLerp/Remap/ClampDouble01/SmoothStep. Alle Testwerte sind
+' exakte Werte, Host-seitig per C vorab bestaetigt (siehe
+' project_nova_stdlib_mandate.md). SmoothStep(0,10,2.5)=0.15625 ist der
+' einzige nicht-ganzzahlige Testwert, deshalb *100000 skaliert (15625).
+Module HelloInterpolation
+
+Function Main() As Int32
+    Dim r1 As Double = 0.0
+    r1 = Lerp(10.0, 20.0, 0.5)
+    Dim r1Int As Integer = 0
+    r1Int = ToInt(r1)
+
+    Dim r2 As Double = 0.0
+    r2 = InverseLerp(10.0, 20.0, 15.0)
+    Dim r2Scaled As Double = 0.0
+    r2Scaled = r2 * 10.0
+    Dim r2Int As Integer = 0
+    r2Int = ToInt(r2Scaled)
+
+    Dim r3 As Double = 0.0
+    r3 = Remap(5.0, 0.0, 10.0, 0.0, 100.0)
+    Dim r3Int As Integer = 0
+    r3Int = ToInt(r3)
+
+    Dim negFiveFive As Double = 0.0
+    negFiveFive = 0.0 - 5.5
+    Dim r4 As Double = 0.0
+    r4 = ClampDouble01(negFiveFive)
+    Dim r4Int As Integer = 0
+    r4Int = ToInt(r4)
+
+    Dim r5 As Double = 0.0
+    r5 = ClampDouble01(5.5)
+    Dim r5Int As Integer = 0
+    r5Int = ToInt(r5)
+
+    Dim r6 As Double = 0.0
+    r6 = SmoothStep(0.0, 1.0, 0.5)
+    Dim r6Scaled As Double = 0.0
+    r6Scaled = r6 * 10.0
+    Dim r6Int As Integer = 0
+    r6Int = ToInt(r6Scaled)
+
+    Dim r7 As Double = 0.0
+    r7 = SmoothStep(0.0, 10.0, 2.5)
+    Dim r7Scaled As Double = 0.0
+    r7Scaled = r7 * 100000.0
+    Dim r7Int As Integer = 0
+    r7Int = ToInt(r7Scaled)
+
+    If r1Int = 15 Then
+        If r2Int = 5 Then
+            If r3Int = 50 Then
+                If r4Int = 0 Then
+                    If r5Int = 1 Then
+                        If r6Int = 5 Then
+                            If r7Int = 15625 Then
+                                Console.WriteLine("interpolation is correct")
+                            Else
+                                Console.WriteLine("interpolation is WRONG (smoothstep scaled)")
+                            End If
+                        Else
+                            Console.WriteLine("interpolation is WRONG (smoothstep half)")
+                        End If
+                    Else
+                        Console.WriteLine("interpolation is WRONG (clamp high)")
+                    End If
+                Else
+                    Console.WriteLine("interpolation is WRONG (clamp low)")
+                End If
+            Else
+                Console.WriteLine("interpolation is WRONG (remap)")
+            End If
+        Else
+            Console.WriteLine("interpolation is WRONG (inverselerp)")
+        End If
+    Else
+        Console.WriteLine("interpolation is WRONG (lerp)")
+    End If
+    Return 0
+End Function
+
+Function FloorInt(x As Double) As Int32
+    Dim fiIntVal As Integer = 0
+    fiIntVal = ToInt(x)
+    Dim fiTruncD As Double = 0.0
+    fiTruncD = ToDouble(fiIntVal)
+    Dim fiFrac As Double = 0.0
+    fiFrac = x - fiTruncD
+    Dim fiFracScaled As Double = 0.0
+    fiFracScaled = fiFrac * 1000000000.0
+    Dim fiFracInt As Integer = 0
+    fiFracInt = ToInt(fiFracScaled)
+    If fiFracInt < 0 Then
+        Return fiIntVal - 1
+    End If
+    Return fiIntVal
+End Function
+
+Function ClampDouble01(x As Double) As Double
+    Dim cFloor As Integer = 0
+    cFloor = FloorInt(x)
+    If cFloor < 0 Then
+        Return 0.0
+    End If
+    If cFloor >= 1 Then
+        Return 1.0
+    End If
+    Return x
+End Function
+
+Function Lerp(a As Double, b As Double, t As Double) As Double
+    Dim lDiff As Double = 0.0
+    lDiff = b - a
+    Dim lScaled As Double = 0.0
+    lScaled = lDiff * t
+    Dim lResult As Double = 0.0
+    lResult = a + lScaled
+    Return lResult
+End Function
+
+Function InverseLerp(a As Double, b As Double, value As Double) As Double
+    Dim ilNumerator As Double = 0.0
+    ilNumerator = value - a
+    Dim ilDenominator As Double = 0.0
+    ilDenominator = b - a
+    Dim ilResult As Double = 0.0
+    ilResult = ilNumerator / ilDenominator
+    Return ilResult
+End Function
+
+Function Remap(value As Double, fromMin As Double, fromMax As Double,
+                toMin As Double, toMax As Double) As Double
+    Dim rT As Double = 0.0
+    rT = InverseLerp(fromMin, fromMax, value)
+    Dim rResult As Double = 0.0
+    rResult = Lerp(toMin, toMax, rT)
+    Return rResult
+End Function
+
+Function SmoothStep(edge0 As Double, edge1 As Double, x As Double) As Double
+    Dim ssT As Double = 0.0
+    ssT = InverseLerp(edge0, edge1, x)
+    Dim ssTC As Double = 0.0
+    ssTC = ClampDouble01(ssT)
+    Dim ssTwoTC As Double = 0.0
+    ssTwoTC = 2.0 * ssTC
+    Dim ssThreeMinus As Double = 0.0
+    ssThreeMinus = 3.0 - ssTwoTC
+    Dim ssTCsq As Double = 0.0
+    ssTCsq = ssTC * ssTC
+    Dim ssResult As Double = 0.0
+    ssResult = ssTCsq * ssThreeMinus
+    Return ssResult
+End Function
+
+End Module

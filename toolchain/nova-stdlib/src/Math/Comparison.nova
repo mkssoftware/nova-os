@@ -1,0 +1,150 @@
+' Comparison.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Gleitkomma-Vergleich" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 9 "Gleitkomma-Pruefung" -
+' NUR der Vergleichs-/Prädikat-Teil, siehe Einschraenkung unten).
+'
+' DURCHBRUCH (2026-11-29): NovaLang kennt bis heute KEINEN echten
+' Double-Vergleichsoperator in If/While (nur Integer, siehe
+' NOVALANG_SPEC_v0.22.md und zahlreiche fruehere Workarounds in dieser
+' Bibliothek, z.B. Rounding.Floor/Trigonometry.WrapToPi). Diese Datei
+' baut erstmals ECHTE, allgemein wiederverwendbare Double-Vergleichs-
+' PRAEDIKATE (IsGE/IsLE/IsGT/IsLT, als Int32 0/1 zurueckgegeben) aus der
+' bereits vorhandenen ToInt/ToDouble-Bruecke: "a >= b" <=> "Floor(a-b)
+' >= 0" (ein echter, allgemeiner Ganzzahl-Floor von (a-b), NICHT nur ein
+' Spezialfall wie bisher). Das macht JEDE weitere Double-Vergleichs-
+' basierte Funktion (DoubleMin/DoubleMax/DoubleClamp/DoubleSign etc.)
+' moeglich, OHNE auf den Compiler warten zu muessen.
+'
+' WICHTIGE GRENZE (ERBT die bereits in Math/Rounding.nova dokumentierte
+' Praezisionsgrenze, siehe dort): die FloorInt()-Bruchteil-Skalierung
+' (*1 Milliarde) erkennt eine negative Differenz erst ab einem Betrag
+' von ca. 1e-9. Fuer |a-b| kleiner als das liefert IsGE/IsLE faelschlich
+' "a>=b" (bzw. umgekehrt) - host-seitig per C nachgewiesen (siehe
+' project_nova_stdlib_mandate.md). Fuer praktische Zwecke (normale
+' Groessenordnungen, keine Subnanometer-Differenzen) ist das irrelevant,
+' aber EHRLICH dokumentiert statt verschwiegen.
+'
+' EXPLIZIT NICHT enthalten (echte fehlende Sprachgrundlage): IsNaN/
+' IsInfinity/IsFinite brauchen eine Bit-Ebene-Inspektion eines Double-
+' Werts (IEEE-754-Exponenten-/Mantissenbits) - NovaLang hat keine
+' Double-zu-Integer-Bit-Reinterpretation (nur die WERT-konvertierenden
+' ToInt/ToDouble), das bleibt ein eigener, groesserer Baustein (braucht
+' vermutlich ein neues Compiler-Intrinsic).
+'
+' Installiert unter /System/libary/standart/Math/Comparison.nlm.
+Module Comparison
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' FloorInt(x): echter Ganzzahl-Floor von x (siehe Dateikopf-
+    ' Kommentar zur Ueberlaufsicherheit - skaliert NUR den Bruchteil).
+    Function FloorInt(x As Double) As Int32
+        Dim fiIntVal As Integer = 0
+        fiIntVal = ToInt(x)
+        Dim fiTruncD As Double = 0.0
+        fiTruncD = ToDouble(fiIntVal)
+        Dim fiFrac As Double = 0.0
+        fiFrac = x - fiTruncD
+        Dim fiFracScaled As Double = 0.0
+        fiFracScaled = fiFrac * 1000000000.0
+        Dim fiFracInt As Integer = 0
+        fiFracInt = ToInt(fiFracScaled)
+        If fiFracInt < 0 Then
+            Return fiIntVal - 1
+        End If
+        Return fiIntVal
+    End Function
+
+    ' IsGE(a, b): 1 wenn a >= b, sonst 0 (siehe Dateikopf-Kommentar).
+    Function IsGE(a As Double, b As Double) As Int32
+        Dim igeDiff As Double = 0.0
+        igeDiff = a - b
+        Dim igeFloor As Integer = 0
+        igeFloor = FloorInt(igeDiff)
+        If igeFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' IsLE(a, b): 1 wenn a <= b, sonst 0.
+    Function IsLE(a As Double, b As Double) As Int32
+        Dim leResult As Integer = 0
+        leResult = IsGE(b, a)
+        Return leResult
+    End Function
+
+    ' IsGT(a, b): 1 wenn a > b, sonst 0.
+    Function IsGT(a As Double, b As Double) As Int32
+        Dim gtLE As Integer = 0
+        gtLE = IsLE(a, b)
+        If gtLE = 1 Then
+            Return 0
+        End If
+        Return 1
+    End Function
+
+    ' IsLT(a, b): 1 wenn a < b, sonst 0.
+    Function IsLT(a As Double, b As Double) As Int32
+        Dim ltResult As Integer = 0
+        ltResult = IsGT(b, a)
+        Return ltResult
+    End Function
+
+    ' DoubleMin(a, b): kleinerer der beiden Werte (Double-Variante von
+    ' Basic.Min, das nur Integer kennt).
+    Function DoubleMin(a As Double, b As Double) As Double
+        Dim dmLE As Integer = 0
+        dmLE = IsLE(a, b)
+        If dmLE = 1 Then
+            Return a
+        End If
+        Return b
+    End Function
+
+    ' DoubleMax(a, b): groesserer der beiden Werte.
+    Function DoubleMax(a As Double, b As Double) As Double
+        Dim dmGE As Integer = 0
+        dmGE = IsGE(a, b)
+        If dmGE = 1 Then
+            Return a
+        End If
+        Return b
+    End Function
+
+    ' DoubleClamp(x, lo, hi): begrenzt x auf den Bereich [lo, hi].
+    Function DoubleClamp(x As Double, lo As Double, hi As Double) As Double
+        Dim dcLow As Double = 0.0
+        dcLow = DoubleMax(x, lo)
+        Dim dcResult As Double = 0.0
+        dcResult = DoubleMin(dcLow, hi)
+        Return dcResult
+    End Function
+
+    ' DoubleAbs(x): Betrag von x - OHNE jeden Vergleich, per
+    ' Sqrt(x*x) (fuer normale, nicht ueberlaufende x mathematisch exakt
+    ' in IEEE-754, da sqrtsd korrekt gerundet ist).
+    Function DoubleAbs(x As Double) As Double
+        Dim daSq As Double = 0.0
+        daSq = x * x
+        Return Sqrt(daSq)
+    End Function
+
+    ' DoubleSign(x): -1.0, 0.0 oder 1.0 je nach Vorzeichen von x.
+    Function DoubleSign(x As Double) As Double
+        Dim dsGT As Integer = 0
+        dsGT = IsGT(x, 0.0)
+        If dsGT = 1 Then
+            Return 1.0
+        End If
+        Dim dsLT As Integer = 0
+        dsLT = IsLT(x, 0.0)
+        If dsLT = 1 Then
+            Dim dsNegOne As Double = 0.0
+            dsNegOne = 0.0 - 1.0
+            Return dsNegOne
+        End If
+        Return 0.0
+    End Function
+End Module

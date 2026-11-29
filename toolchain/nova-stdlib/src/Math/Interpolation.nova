@@ -1,0 +1,112 @@
+' Interpolation.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Interpolation" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 8 - EIGENE Datei pro Funktionsgruppe).
+'
+' WICHTIG (siehe feedback_novalang_no_operator_precedence.md): NovaLang-
+' DblExpr hat KEINE Operatorprioritaet (strikt links-nach-rechts) - jedes
+' Zwischenergebnis mit mehr als einem Operator wird deshalb in einer
+' EIGENEN Variable vorberechnet.
+'
+' FloorInt(x) ist eine lokale Hilfsfunktion (echter Ganzzahl-Floor, siehe
+' Math/Rounding.nova fuer dieselbe Technik) - WICHTIG: anders als eine
+' naive Variante skaliert sie NUR den Bruchteil von x (immer in (-1,1))
+' mit 1 Milliarde, NIEMALS x selbst - eine direkte Skalierung des vollen
+' Werts wuerde bei SmoothStep/ClampDouble01-Eingaben ausserhalb von
+' etwa [-2, 2] den Int32-Wertebereich sprengen. FloorInt() selbst bleibt
+' innerhalb des gewoehnlichen Int32-Floor-Bereichs sicher.
+'
+' Installiert unter /System/libary/standart/Math/Interpolation.nlm.
+Module Interpolation
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' FloorInt(x): echter Ganzzahl-Floor von x (Richtung negativ
+    ' Unendlich), siehe Dateikopf-Kommentar zur Ueberlaufsicherheit.
+    Function FloorInt(x As Double) As Int32
+        Dim fiIntVal As Integer = 0
+        fiIntVal = ToInt(x)
+        Dim fiTruncD As Double = 0.0
+        fiTruncD = ToDouble(fiIntVal)
+        Dim fiFrac As Double = 0.0
+        fiFrac = x - fiTruncD
+        Dim fiFracScaled As Double = 0.0
+        fiFracScaled = fiFrac * 1000000000.0
+        Dim fiFracInt As Integer = 0
+        fiFracInt = ToInt(fiFracScaled)
+        If fiFracInt < 0 Then
+            Return fiIntVal - 1
+        End If
+        Return fiIntVal
+    End Function
+
+    ' ClampDouble01(x): begrenzt x auf den Bereich [0.0, 1.0] - eigene
+    ' Double-Variante von Basic.Clamp (dort nur fuer Integer, siehe
+    ' Dateikopf von Math/Basic.nova), nutzt FloorInt() statt eines
+    ' direkten Double-Vergleichs (den NovaLang noch nicht kennt).
+    Function ClampDouble01(x As Double) As Double
+        Dim cFloor As Integer = 0
+        cFloor = FloorInt(x)
+        If cFloor < 0 Then
+            Return 0.0
+        End If
+        If cFloor >= 1 Then
+            Return 1.0
+        End If
+        Return x
+    End Function
+
+    ' Lerp(a, b, t): lineare Interpolation zwischen a und b (t=0 -> a,
+    ' t=1 -> b, dazwischen/darueber hinaus linear extrapoliert).
+    Function Lerp(a As Double, b As Double, t As Double) As Double
+        Dim lDiff As Double = 0.0
+        lDiff = b - a
+        Dim lScaled As Double = 0.0
+        lScaled = lDiff * t
+        Dim lResult As Double = 0.0
+        lResult = a + lScaled
+        Return lResult
+    End Function
+
+    ' InverseLerp(a, b, value): Umkehrung von Lerp - liefert t, sodass
+    ' Lerp(a, b, t) = value (value=a -> 0, value=b -> 1).
+    Function InverseLerp(a As Double, b As Double, value As Double) As Double
+        Dim ilNumerator As Double = 0.0
+        ilNumerator = value - a
+        Dim ilDenominator As Double = 0.0
+        ilDenominator = b - a
+        Dim ilResult As Double = 0.0
+        ilResult = ilNumerator / ilDenominator
+        Return ilResult
+    End Function
+
+    ' Remap(value, fromMin, fromMax, toMin, toMax): rechnet value aus
+    ' dem Bereich [fromMin, fromMax] in den Bereich [toMin, toMax] um.
+    Function Remap(value As Double, fromMin As Double, fromMax As Double,
+                    toMin As Double, toMax As Double) As Double
+        Dim rT As Double = 0.0
+        rT = InverseLerp(fromMin, fromMax, value)
+        Dim rResult As Double = 0.0
+        rResult = Lerp(toMin, toMax, rT)
+        Return rResult
+    End Function
+
+    ' SmoothStep(edge0, edge1, x): glatte (Hermite-)Interpolation
+    ' zwischen 0 und 1, mit stetiger erster Ableitung an beiden Raendern
+    ' (3t^2 - 2t^3, t=ClampDouble01(InverseLerp(edge0,edge1,x))).
+    Function SmoothStep(edge0 As Double, edge1 As Double, x As Double) As Double
+        Dim ssT As Double = 0.0
+        ssT = InverseLerp(edge0, edge1, x)
+        Dim ssTC As Double = 0.0
+        ssTC = ClampDouble01(ssT)
+        Dim ssTwoTC As Double = 0.0
+        ssTwoTC = 2.0 * ssTC
+        Dim ssThreeMinus As Double = 0.0
+        ssThreeMinus = 3.0 - ssTwoTC
+        Dim ssTCsq As Double = 0.0
+        ssTCsq = ssTC * ssTC
+        Dim ssResult As Double = 0.0
+        ssResult = ssTCsq * ssThreeMinus
+        Return ssResult
+    End Function
+End Module
