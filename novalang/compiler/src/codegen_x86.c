@@ -81,6 +81,47 @@ static void emit_eax_memop32(NcBuf *b, uint8_t opcode, uint32_t addr) {
 static void emit_add_eax_reg(NcBuf *b, uint8_t reg_field) { buf_push_u8(b, 0x03u); buf_push_u8(b, (uint8_t)(0xC0u | reg_field)); }
 static void emit_sub_eax_reg(NcBuf *b, uint8_t reg_field) { buf_push_u8(b, 0x2Bu); buf_push_u8(b, (uint8_t)(0xC0u | reg_field)); }
 
+/* push/pop <reg> (v0.27, siehe NOVALANG_SPEC_v0.27.md) - einzelne
+   Opcode-Bytes 0x50+reg/0x58+reg (reg_field 0-7 passt direkt, keine
+   ModRM noetig). Gebraucht, um einen bereits in EAX berechneten
+   Zwischenwert (z.B. den Offset von PeekIntAt/PeekDoubleAt/PokeIntAt/
+   PokeDoubleAt) sicher ueber eine ZWEITE emit_int_expr()/emit_dbl_
+   expr()-Auswertung hinweg zu retten - der echte x86-Stack wird
+   NIRGENDS sonst in diesem Codegenerator benutzt, also keine
+   Kollisionsgefahr mit eigenem Zustand. */
+static void emit_push_reg(NcBuf *b, uint8_t reg_field) { buf_push_u8(b, (uint8_t)(0x50u + reg_field)); }
+static void emit_pop_reg(NcBuf *b, uint8_t reg_field) { buf_push_u8(b, (uint8_t)(0x58u + reg_field)); }
+
+/* mov <destReg>, <srcReg> (Register-Register, v0.27) - ModRM mod=11,
+   reg=srcReg (Quelle steht im reg-Feld bei Opcode 0x89 "MOV r/m,r"),
+   rm=destReg. */
+static void emit_mov_reg_reg(NcBuf *b, uint8_t dest_reg_field, uint8_t src_reg_field) {
+    buf_push_u8(b, 0x89u);
+    buf_push_u8(b, (uint8_t)(0xC0u | (src_reg_field << 3) | dest_reg_field));
+}
+
+/* "mov <reg>, [baseReg]" bzw. "movsd <xmm>, [baseReg]" (v0.27, KEIN
+   disp32 - ModRM mod=00, rm=baseReg) - das lesende Gegenstueck zu
+   emit_mem_base_from_reg() unten. base_reg_field darf NIE REG_EBP(101)
+   sein (mod=00+rm=101 ist auf x86 reserviert fuer "disp32 ohne
+   Basisregister", siehe emit_mov_reg_from_mem32) - dieser Codegenerator
+   nutzt dafuer ausschliesslich REG_EBX (siehe PeekIntAt/PeekDoubleAt/
+   PokeIntAt/PokeDoubleAt-Codegen), daher unkritisch. */
+static void emit_reg_from_mem_base(NcBuf *b, int is_double_sse, uint8_t dest_reg_field, uint8_t base_reg_field) {
+    if (is_double_sse) { buf_push_u8(b, 0xF2u); buf_push_u8(b, 0x0Fu); buf_push_u8(b, 0x10u); }
+    else buf_push_u8(b, 0x8Bu);
+    buf_push_u8(b, (uint8_t)((dest_reg_field << 3) | base_reg_field));
+}
+
+/* "mov [baseReg], <reg>" bzw. "movsd [baseReg], <xmm>" (v0.27, KEIN
+   disp32) - das schreibende Gegenstueck, siehe emit_reg_from_mem_base()
+   oben fuer die base_reg_field-Einschraenkung (nie REG_EBP). */
+static void emit_mem_base_from_reg(NcBuf *b, int is_double_sse, uint8_t base_reg_field, uint8_t src_reg_field) {
+    if (is_double_sse) { buf_push_u8(b, 0xF2u); buf_push_u8(b, 0x0Fu); buf_push_u8(b, 0x11u); }
+    else buf_push_u8(b, 0x89u);
+    buf_push_u8(b, (uint8_t)((src_reg_field << 3) | base_reg_field));
+}
+
 /* mov <reg>, [addr] fuer ein BELIEBIGES Zielregister (nicht nur EAX wie
    emit_eax_memop32) - ModRM = mod=00, reg=reg_field, rm=101 (disp32,
    kein Basisregister). Gebraucht, um SysCall(...)-Argumente direkt in
@@ -342,6 +383,30 @@ static void emit_sse_op_reg(NcBuf *b, uint8_t op2, uint8_t xmm_dst, uint8_t xmm_
     buf_push_u8(b, (uint8_t)(0xC0u | (xmm_dst << 3) | xmm_src));
 }
 
+/* "movsd <xmm>, [baseReg+disp32]" (v0.27, siehe NOVALANG_SPEC_v0.27.md)
+   - das SSE-Gegenstueck zu emit_reg_from_mem_base_disp32() (PeekInt/
+   PeekByte mit Laufzeit-Offset-Variable), gebraucht fuer PeekDouble mit
+   Laufzeit-Offset-Variable (benannter Puffer + Variable-Offset in
+   ECX). ModRM mod=10 (disp32 folgt), reg=xmm_dst, rm=base_reg_field. */
+static void emit_sse_from_mem_base_disp32(NcBuf *b, uint8_t xmm_dst, uint8_t base_reg_field, uint32_t disp32) {
+    buf_push_u8(b, 0xF2u);
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, 0x10u);
+    buf_push_u8(b, (uint8_t)(0x80u | (xmm_dst << 3) | base_reg_field));
+    push_u32_le(b, disp32);
+}
+
+/* "movsd [baseReg+disp32], <xmm>" (v0.27) - das schreibende Gegenstueck
+   zu emit_sse_from_mem_base_disp32() oben, gebraucht fuer PokeDouble
+   mit Laufzeit-Offset-Variable. */
+static void emit_sse_op_mem_base_disp32_store(NcBuf *b, uint8_t xmm_src, uint8_t base_reg_field, uint32_t disp32) {
+    buf_push_u8(b, 0xF2u);
+    buf_push_u8(b, 0x0Fu);
+    buf_push_u8(b, 0x11u);
+    buf_push_u8(b, (uint8_t)(0x80u | (xmm_src << 3) | base_reg_field));
+    push_u32_le(b, disp32);
+}
+
 /* cvtsi2sd xmm_dst, eax (v0.26, siehe NOVALANG_SPEC_v0.26.md) - F2 0F 2A
    /r, ModRM mod=11,reg=xmm_dst,rm=eax(000). Wandelt den per
    emit_int_expr() in EAX berechneten Ganzzahlwert in eine echte IEEE-
@@ -407,6 +472,35 @@ static int emit_dbl_expr(NcBuf *code, NcBuf *rodata, const NcModule *mod, NcDblT
             }
             continue;
         }
+        /* v0.27 (siehe NOVALANG_SPEC_v0.27.md): "PeekDouble(buffer,
+           byteOffset)" - parser.c garantiert bereits "nur als einziger
+           Term", also ist t hier IMMER == expr (t->next ist NULL). */
+        if (t->is_peek_double) {
+            if (t->peek_dbl_offset_is_var) {
+                emit_mov_reg_from_mem32(code, REG_ECX, int_var_addr(t->peek_dbl_offset_var_index));
+                emit_sse_from_mem_base_disp32(code, XMM0, REG_ECX, t->peek_dbl_addr);
+            } else {
+                emit_sse_op_mem(code, SSE_MOVSD_LOAD, XMM0, t->peek_dbl_addr);
+            }
+            continue;
+        }
+        /* v0.27: "PeekDoubleAt(AddrExpr, OffsetExpr)" - generalisierte
+           Speicherlese-Operation mit LAUFZEIT-berechneter Adresse
+           (kein benannter Puffer). Offset ZUERST nach EAX, dann ueber
+           den echten x86-Stack gerettet (siehe emit_push_reg()-
+           Kommentar), damit die anschliessende Addr-Auswertung EAX/ECX
+           frei benutzen darf, ohne den geretteten Offset zu
+           gefaehrden. */
+        if (t->is_peek_dbl_at) {
+            if (emit_int_expr(code, rodata, t->peek_dbl_at_offset_expr) != 0) return -1;
+            emit_push_reg(code, REG_EAX);
+            if (emit_int_expr(code, rodata, t->peek_dbl_at_addr_expr) != 0) return -1;
+            emit_pop_reg(code, REG_ECX);
+            emit_add_eax_reg(code, REG_ECX);
+            emit_mov_reg_reg(code, REG_EBX, REG_EAX);
+            emit_reg_from_mem_base(code, 1, XMM0, REG_EBX);
+            continue;
+        }
         uint32_t addr;
         if (t->is_var) {
             addr = dbl_var_addr(mod, t->var_index);
@@ -463,7 +557,21 @@ static int emit_int_expr(NcBuf *code, NcBuf *rodata, NcIntTerm *expr) {
        parse_int_expr()) NUR als dieser allererste Term moeglich - die
        Reihenfolge ECX-Offset-Laden -> EAX-Ergebnis-Laden ist daher
        immer sicher (keine andere EAX/ECX-Nutzung lief vorher). */
-    if (expr->is_peek && expr->peek_offset_is_var) {
+    /* v0.27 (siehe NOVALANG_SPEC_v0.27.md): "PeekIntAt(AddrExpr,
+       OffsetExpr)" - parser.c garantiert bereits "nur als einziger
+       Term". Offset ZUERST nach EAX, dann ueber den echten x86-Stack
+       gerettet (siehe emit_push_reg()-Kommentar), damit die
+       anschliessende Addr-Auswertung EAX/ECX frei benutzen darf. */
+    if (expr->is_peek_at) {
+        if (emit_int_expr(code, rodata, expr->peek_at_offset_expr) != 0) return -1;
+        emit_push_reg(code, REG_EAX);
+        if (emit_int_expr(code, rodata, expr->peek_at_addr_expr) != 0) return -1;
+        emit_pop_reg(code, REG_ECX);
+        emit_add_eax_reg(code, REG_ECX);
+        emit_mov_reg_reg(code, REG_EBX, REG_EAX);
+        emit_reg_from_mem_base(code, 0, REG_EAX, REG_EBX);
+    }
+    else if (expr->is_peek && expr->peek_offset_is_var) {
         emit_mov_reg_from_mem32(code, REG_ECX, int_var_addr(expr->peek_offset_var_index));
         emit_reg_from_mem_base_disp32(code, expr->peek_width == 1, REG_EAX, REG_ECX, expr->peek_addr);
     }
@@ -795,6 +903,46 @@ static int emit_stmt_list(NcBuf *code, NcBuf *rodata, NcStmt *stmts, NcCodegenCt
             } else {
                 if (st->poke_width == 1) emit_mov_mem_from_al(code, st->poke_addr);
                 else emit_eax_memop32(code, OP_MOV_MEM_FROM_EAX, st->poke_addr);
+            }
+        } else if (st->kind == STMT_POKE_DOUBLE) {
+            /* PokeDouble(buffer, byteOffset, DblExpr) (v0.27, siehe
+               NOVALANG_SPEC_v0.27.md) - 8-Byte-Variante von STMT_POKE.
+               Der Wert wird per emit_dbl_expr() komplett nach XMM0
+               ausgewertet (kein EAX-Umweg wie bei STMT_POKE), DANACH
+               erst der Schreib-Offset (falls Variable) nach ECX
+               geladen - emit_dbl_expr() fasst ECX nirgends dauerhaft
+               an (nur transient innerhalb is_to_double, dort bereits
+               VOR dem naechsten Zugriff wieder verbraucht), daher kein
+               Konflikt, exakt wie beim EAX-Wert-Load in STMT_POKE. */
+            if (emit_dbl_expr(code, rodata, ctx->mod, st->poke_dbl_value) != 0) return -1;
+            if (st->poke_dbl_offset_is_var) {
+                emit_mov_reg_from_mem32(code, REG_ECX, int_var_addr(st->poke_dbl_offset_var_index));
+                emit_sse_op_mem_base_disp32_store(code, XMM0, REG_ECX, st->poke_dbl_addr);
+            } else {
+                emit_sse_op_mem(code, SSE_MOVSD_STORE, XMM0, st->poke_dbl_addr);
+            }
+        } else if (st->kind == STMT_POKE_INT_AT || st->kind == STMT_POKE_DOUBLE_AT) {
+            /* PokeIntAt(AddrExpr, OffsetExpr, ValueExpr) bzw.
+               PokeDoubleAt(..., DblExpr) (v0.27) - generalisierte
+               Speicherschreib-Operation mit LAUFZEIT-berechneter
+               Adresse. Reihenfolge: Offset -> EAX -> Stack retten,
+               Addr -> EAX, Offset zurueckholen+addieren, Summe nach
+               EBX (fertige Zieladresse, bleibt dort stehen WAEHREND
+               der Wert ausgewertet wird - emit_int_expr()/emit_dbl_
+               expr() fassen EBX nirgends an), dann Wert -> EAX/XMM0,
+               zuletzt "mov [ebx],eax" bzw. "movsd [ebx],xmm0". */
+            if (emit_int_expr(code, rodata, st->poke_at_offset_expr) != 0) return -1;
+            emit_push_reg(code, REG_EAX);
+            if (emit_int_expr(code, rodata, st->poke_at_addr_expr) != 0) return -1;
+            emit_pop_reg(code, REG_ECX);
+            emit_add_eax_reg(code, REG_ECX);
+            emit_mov_reg_reg(code, REG_EBX, REG_EAX);
+            if (st->kind == STMT_POKE_DOUBLE_AT) {
+                if (emit_dbl_expr(code, rodata, ctx->mod, st->poke_at_dbl_value) != 0) return -1;
+                emit_mem_base_from_reg(code, 1, REG_EBX, XMM0);
+            } else {
+                if (emit_int_expr(code, rodata, st->poke_at_int_value) != 0) return -1;
+                emit_mem_base_from_reg(code, 0, REG_EBX, REG_EAX);
             }
         } else if (st->kind == STMT_WRITEBUFFER) {
             /* Console.WriteBuffer(buffer, laenge) - gibt `laenge` Byte

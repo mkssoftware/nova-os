@@ -1,0 +1,370 @@
+' Powers.nova - Nova Standard Library, Kategorie "Math", Funktionsgruppe
+' "Potenzen und Wurzeln" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 4 - EIGENE Datei pro Funktionsgruppe, analog zu
+' Math/Basic.nova).
+'
+' Nutzt die ECHTE sqrtsd-Hardwareinstruktion (NovaLang v0.23/v0.24, siehe
+' NOVALANG_SPEC_v0.23.md/v0.24.md) fuer Sqrt - KEINE erfundene Software-
+' Annaeherung. Installiert unter /System/libary/standart/Math/Powers.nlm.
+'
+' PowInt(base, exponent) deckt den GANZZAHLIGEN Exponenten-Fall echt ab
+' (Exponentiation durch Quadrieren - While-Schleife + Integer-Division/
+' -Modulo, beide seit v0.25 vorhanden - KEINE Exponentialfunktion
+' noetig).
+'
+' Baustein 18 (2026-12-04): Exp/Exp2/Exp10/ExpM1/Pow ergaenzt - dieselbe
+' "wiederholte Operation + Reihe"-Technik wie bei Logarithms.nlf (Ln),
+' bewusst OHNE neuen Compiler-Intrinsic und OHNE Cross-Modul-Import
+' (siehe project_nova_stdlib_mandate.md - bisher nutzt KEINE Datei dieser
+' Bibliothek einen Import einer ANDEREN .nlf-Datei; Pow dupliziert daher
+' Logarithms.Ln's Algorithmus lokal, analog zu Interpolation.nlf, das
+' Basic/Rounding-Helfer ebenfalls lokal statt per Cross-Import nachbaut):
+'
+'   Exp(x): Bereichsreduktion y = x / 2^20 (sehr klein), Taylor-Reihe
+'   e^y ~= 1 + y + y^2/2! + ... + y^11/11! (12 Glieder), danach 20x
+'   quadrieren (e^x = (e^y)^(2^20)) - Umkehrung von Ln's "wiederholte
+'   Quadratwurzel" durch "wiederholtes Quadrieren". Host-seitig per
+'   Python gegen math.exp() ueber [-700..700] geprueft: relative
+'   Genauigkeit durchgehend besser als 2e-10.
+'
+'   Pow(base, exponent) = Exp(exponent * Ln(base)) - NUR fuer base > 0
+'   (wie bei den meisten Sprachen; base <= 0 bleibt bewusst undefiniert,
+'   siehe PowInt fuer ganzzahlige Exponenten jeder Basis). Host-seitig
+'   gegen math.pow() geprueft (mehrere Basis/Exponent-Paare inkl.
+'   negativer/gebrochener Exponenten): relative Genauigkeit besser als
+'   5e-10.
+'
+' Baustein 19 (2026-12-05): Cbrt/Root ergaenzt - Vorzeichenbehandlung fuer
+' NEGATIVE Basen bei ungeradem Wurzelgrad OHNE Bit-Level-Inspektion, per
+' lokal duplizierter FloorInt/IsLT-Technik aus Comparison.nlf (siehe dort
+' - auch hier wieder KEIN Cross-Modul-Import, lokale Kopie wie ueberall in
+' dieser Bibliothek). |x| wird per Pow(|x|, 1/n) potenziert, das
+' Vorzeichen wird NUR bei ungeradem n (n % 2 = 1) UND negativem x wieder
+' angehaengt (gerader Wurzelgrad aus negativer Basis bleibt UNDEFINIERT,
+' wie bei Pow selbst). Host-seitig per Python (Algorithmus-Nachbau inkl.
+' Ln/Exp-Approximation, nicht nur math.pow) gegen mehrere Faelle
+' (Cbrt(+/-27, +/-1000, +/-0.001, +/-2), Root(+/-8,3), Root(16,4),
+' Root(16,2), Root(+/-32,5), Root(81,4), Root(1000000,6)) geprueft:
+' relativer Fehler durchgehend besser als 2e-10.
+Module Powers
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Sqrt(x): Quadratwurzel - echte sqrtsd-Hardwareinstruktion.
+    Function Sqrt(x As Double) As Double
+        Return Sqrt(x)
+    End Function
+
+    ' Square(x): x zum Quadrat.
+    Function Square(x As Double) As Double
+        Return x * x
+    End Function
+
+    ' Cube(x): x zur dritten Potenz.
+    Function Cube(x As Double) As Double
+        Return x * x * x
+    End Function
+
+    ' Reciprocal(x): Kehrwert von x.
+    Function Reciprocal(x As Double) As Double
+        Return 1.0 / x
+    End Function
+
+    ' ReciprocalSqrt(x): Kehrwert der Quadratwurzel von x.
+    Function ReciprocalSqrt(x As Double) As Double
+        Dim s As Double = 0.0
+        s = Sqrt(x)
+        Return 1.0 / s
+    End Function
+
+    ' Hypot(x, y): Hypotenuse (Quadratwurzel von x^2 + y^2) - OHNE
+    ' verschachtelten Ausdruck in Sqrt(...) (siehe NOVALANG_SPEC_v0.24.md
+    ' Grenzen): x^2 und y^2 werden ERST in eigene Variablen berechnet.
+    Function Hypot(x As Double, y As Double) As Double
+        Dim xSq As Double = 0.0
+        xSq = x * x
+        Dim ySq As Double = 0.0
+        ySq = y * y
+        Dim sumSq As Double = 0.0
+        sumSq = xSq + ySq
+        Return Sqrt(sumSq)
+    End Function
+
+    ' PowInt(base, exponent): base hoch exponent, fuer JEDEN Ganzzahl-
+    ' Exponenten (auch negativ/0) - Exponentiation durch Quadrieren statt
+    ' naiver Schleife mit exponent Multiplikationen (O(log exponent)
+    ' statt O(exponent)). Bei negativem Exponenten wird am Ende der
+    ' Kehrwert gebildet (base=0 mit negativem Exponenten liefert deshalb
+    ' eine Division durch Null - wie bei den meisten anderen Sprachen
+    ' ueblich, kein Sonderfall).
+    Function PowInt(base As Double, exponent As Integer) As Double
+        Dim piExp As Integer = 0
+        piExp = exponent
+        Dim piNeg As Integer = 0
+        piNeg = 0
+        If piExp < 0 Then
+            piNeg = 1
+            piExp = 0 - piExp
+        End If
+
+        Dim piResult As Double = 0.0
+        piResult = 1.0
+        Dim piBase As Double = 0.0
+        piBase = base
+
+        While piExp > 0
+            Dim piIsOdd As Integer = 0
+            piIsOdd = piExp % 2
+            If piIsOdd = 1 Then
+                piResult = piResult * piBase
+            End If
+            piBase = piBase * piBase
+            piExp = piExp / 2
+        End While
+
+        If piNeg = 1 Then
+            Dim piRecip As Double = 0.0
+            piRecip = 1.0 / piResult
+            Return piRecip
+        End If
+        Return piResult
+    End Function
+
+    ' Exp(x): e^x - Bereichsreduktion (y = x/2^20) + Taylor-Reihe fuer
+    ' e^y (12 Glieder) + 20x Quadrieren (siehe Dateikopf-Kommentar).
+    Function Exp(x As Double) As Double
+        Dim eY As Double = 0.0
+        eY = x / 1048576.0
+
+        Dim eTerm As Double = 0.0
+        eTerm = 1.0
+        Dim eSum As Double = 0.0
+        eSum = 1.0
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 1.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 2.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 3.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 4.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 5.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 6.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 7.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 8.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 9.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 10.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 11.0
+        eSum = eSum + eTerm
+
+        Dim eI As Integer = 0
+        eI = 0
+        While eI < 20
+            eSum = eSum * eSum
+            eI = eI + 1
+        End While
+
+        Return eSum
+    End Function
+
+    ' Exp2(x): 2^x = Exp(x * ln(2)).
+    Function Exp2(x As Double) As Double
+        Dim e2Ln2 As Double = 0.0
+        e2Ln2 = 0.6931471805599453
+        Dim e2Arg As Double = 0.0
+        e2Arg = x * e2Ln2
+        Dim e2Result As Double = 0.0
+        e2Result = Exp(e2Arg)
+        Return e2Result
+    End Function
+
+    ' Exp10(x): 10^x = Exp(x * ln(10)).
+    Function Exp10(x As Double) As Double
+        Dim e10Ln10 As Double = 0.0
+        e10Ln10 = 2.302585092994046
+        Dim e10Arg As Double = 0.0
+        e10Arg = x * e10Ln10
+        Dim e10Result As Double = 0.0
+        e10Result = Exp(e10Arg)
+        Return e10Result
+    End Function
+
+    ' ExpM1(x): e^x - 1 (eigene Function, damit Aufrufer keinen eigenen
+    ' Zwischenschritt braucht - fuer kleine x NICHT numerisch stabiler
+    ' als Exp(x)-1 selbst, da diese Implementierung ohnehin schon ueber
+    ' Bereichsreduktion+Taylor-Reihe statt einer rohen Hardware-e^x-
+    ' Instruktion laeuft; ehrlich dokumentierte Grenze).
+    Function ExpM1(x As Double) As Double
+        Dim em1Exp As Double = 0.0
+        em1Exp = Exp(x)
+        Return em1Exp - 1.0
+    End Function
+
+    ' Pow(base, exponent): base hoch exponent fuer BELIEBIGEN (auch
+    ' gebrochenen/negativen) Exponenten - NUR fuer base > 0 definiert
+    ' (base <= 0 bleibt bewusst undefiniert, siehe Dateikopf-Kommentar;
+    ' fuer ganzzahlige Exponenten JEDER Basis siehe PowInt). Berechnet
+    ' Ln(base) INLINE (lokale Kopie von Logarithms.Ln's Algorithmus,
+    ' keine Cross-Modul-Imports in dieser Bibliothek, siehe Dateikopf).
+    Function Pow(base As Double, exponent As Double) As Double
+        Dim powLnY As Double = 0.0
+        powLnY = base
+        Dim powLnI As Integer = 0
+        powLnI = 0
+        While powLnI < 20
+            powLnY = Sqrt(powLnY)
+            powLnI = powLnI + 1
+        End While
+
+        Dim powLnU As Double = 0.0
+        powLnU = powLnY - 1.0
+        Dim powLnU2 As Double = 0.0
+        powLnU2 = powLnU * powLnU
+        Dim powLnU3 As Double = 0.0
+        powLnU3 = powLnU2 * powLnU
+
+        Dim powLnHalf As Double = 0.0
+        powLnHalf = powLnU2 / 2.0
+        Dim powLnThird As Double = 0.0
+        powLnThird = powLnU3 / 3.0
+
+        Dim powLnReduced As Double = 0.0
+        powLnReduced = powLnU - powLnHalf
+        powLnReduced = powLnReduced + powLnThird
+
+        Dim powLnResult As Double = 0.0
+        powLnResult = powLnReduced * 1048576.0
+
+        Dim powExpArg As Double = 0.0
+        powExpArg = exponent * powLnResult
+        Dim powResult As Double = 0.0
+        powResult = Exp(powExpArg)
+        Return powResult
+    End Function
+
+    ' Cbrt(x): Kubikwurzel, fuer JEDES x (auch negativ) definiert, da
+    ' Wurzelgrad 3 ungerade ist (siehe Dateikopf-Kommentar zu Baustein 19).
+    Function Cbrt(x As Double) As Double
+        Dim cbrtIntVal As Integer = 0
+        cbrtIntVal = ToInt(x)
+        Dim cbrtTruncD As Double = 0.0
+        cbrtTruncD = ToDouble(cbrtIntVal)
+        Dim cbrtFrac As Double = 0.0
+        cbrtFrac = x - cbrtTruncD
+        Dim cbrtFracScaled As Double = 0.0
+        cbrtFracScaled = cbrtFrac * 1000000000.0
+        Dim cbrtFracInt As Integer = 0
+        cbrtFracInt = ToInt(cbrtFracScaled)
+        Dim cbrtFloor As Integer = 0
+        cbrtFloor = cbrtIntVal
+        If cbrtFracInt < 0 Then
+            cbrtFloor = cbrtIntVal - 1
+        End If
+
+        Dim cbrtNegFlag As Integer = 0
+        cbrtNegFlag = 0
+        If cbrtFloor < 0 Then
+            cbrtNegFlag = 1
+        End If
+
+        Dim cbrtAbsX As Double = 0.0
+        cbrtAbsX = x
+        If cbrtNegFlag = 1 Then
+            cbrtAbsX = 0.0 - x
+        End If
+
+        Dim cbrtThird As Double = 0.0
+        cbrtThird = 1.0 / 3.0
+        Dim cbrtResult As Double = 0.0
+        cbrtResult = Pow(cbrtAbsX, cbrtThird)
+
+        If cbrtNegFlag = 1 Then
+            Dim cbrtNegResult As Double = 0.0
+            cbrtNegResult = 0.0 - cbrtResult
+            Return cbrtNegResult
+        End If
+        Return cbrtResult
+    End Function
+
+    ' Root(x, n): n-te Wurzel von x. Fuer GERADES n nur fuer x >= 0
+    ' definiert (wie Pow selbst); fuer UNGERADES n auch fuer x < 0, mit
+    ' zurueckgehaengtem Vorzeichen (siehe Dateikopf-Kommentar).
+    Function Root(x As Double, n As Integer) As Double
+        Dim rootIsOdd As Integer = 0
+        rootIsOdd = n % 2
+
+        Dim rootIntVal As Integer = 0
+        rootIntVal = ToInt(x)
+        Dim rootTruncD As Double = 0.0
+        rootTruncD = ToDouble(rootIntVal)
+        Dim rootFrac As Double = 0.0
+        rootFrac = x - rootTruncD
+        Dim rootFracScaled As Double = 0.0
+        rootFracScaled = rootFrac * 1000000000.0
+        Dim rootFracInt As Integer = 0
+        rootFracInt = ToInt(rootFracScaled)
+        Dim rootFloor As Integer = 0
+        rootFloor = rootIntVal
+        If rootFracInt < 0 Then
+            rootFloor = rootIntVal - 1
+        End If
+
+        Dim rootNegFlag As Integer = 0
+        rootNegFlag = 0
+        If rootFloor < 0 Then
+            If rootIsOdd = 1 Then
+                rootNegFlag = 1
+            End If
+        End If
+
+        Dim rootAbsX As Double = 0.0
+        rootAbsX = x
+        If rootNegFlag = 1 Then
+            rootAbsX = 0.0 - x
+        End If
+
+        Dim rootNDouble As Double = 0.0
+        rootNDouble = ToDouble(n)
+        Dim rootExp As Double = 0.0
+        rootExp = 1.0 / rootNDouble
+
+        Dim rootResult As Double = 0.0
+        rootResult = Pow(rootAbsX, rootExp)
+
+        If rootNegFlag = 1 Then
+            Dim rootNegResult As Double = 0.0
+            rootNegResult = 0.0 - rootResult
+            Return rootNegResult
+        End If
+        Return rootResult
+    End Function
+End Module

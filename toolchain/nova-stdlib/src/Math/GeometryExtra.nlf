@@ -1,0 +1,209 @@
+' GeometryExtra.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Geometrie" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 13 "Nova.Math.Geometry") - Baustein 28 (2026-12-05):
+' PointInPolygon/LineIntersection, die letzten beiden Functions aus
+' Abschnitt 13. EIGENE Datei statt Erweiterung von GeometryAngles.nlf
+' (Baustein 22), weil GeometryAngles.nlf bereits das NovaLang v0.26-Limit
+' von 128 Double-Variablen pro Modul fast ausschoepft (Sin/Cos/Atan/Atan2/
+' AngleBetween brauchen zusammen schon sehr viele) - der erste Versuch,
+' beide Functions direkt dort anzuhaengen, schlug genau an diesem Limit
+' fehl ("zu viele Double-Variablen (v0.26-Limit 128)"). Reiner
+' Technik-Split, kein Kategorie-Split - siehe auch GeometryAngles.nlf fuer
+' dieselbe Begruendungsform bei Geometry.nlf.
+'
+' GeFloorInt/GeIsGE: lokal duplizierte FloorInt/IsGE-Technik (siehe
+' Comparison.nlf/ueberall sonst in dieser Bibliothek - NovaLang vergleicht
+' Doubles nicht direkt).
+'
+' Installiert unter /System/libary/standart/Math/GeometryExtra.nlm.
+Module GeometryExtra
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    Function GeFloorInt(x As Double) As Int32
+        Dim gfi2IntVal As Integer = 0
+        gfi2IntVal = ToInt(x)
+        Dim gfi2TruncD As Double = 0.0
+        gfi2TruncD = ToDouble(gfi2IntVal)
+        Dim gfi2Frac As Double = 0.0
+        gfi2Frac = x - gfi2TruncD
+        Dim gfi2FracScaled As Double = 0.0
+        gfi2FracScaled = gfi2Frac * 1000000000.0
+        Dim gfi2FracInt As Integer = 0
+        gfi2FracInt = ToInt(gfi2FracScaled)
+        If gfi2FracInt < 0 Then
+            Return gfi2IntVal - 1
+        End If
+        Return gfi2IntVal
+    End Function
+
+    Function GeIsGE(a As Double, b As Double) As Int32
+        Dim gig2Diff As Double = 0.0
+        gig2Diff = a - b
+        Dim gig2Floor As Integer = 0
+        gig2Floor = GeFloorInt(gig2Diff)
+        If gig2Floor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' PointInPolygon(polyAddr, count, px, py) - Baustein 28 (2026-12-05):
+    ' letzter Rest aus Abschnitt 13, urspruenglich zurueckgestellt, weil
+    ' ein beliebig langes Punkt-Array gebraucht wird (seit NovaLang v0.27,
+    ' siehe NOVALANG_SPEC_v0.27.md, per PeekDoubleAt auf eine Laufzeit-
+    ' Adresse jetzt moeglich). polyAddr zeigt auf count Punkte, je 16 Byte
+    ' (x bei Offset 0, y bei Offset 8, wie ueberall in dieser Bibliothek
+    ' bei "Array von Punkten"). Standard-Ray-Casting (Even-Odd-Regel):
+    ' fuer jede Kante (poly[i], poly[j]) mit j=vorheriger Index wird
+    ' geprueft, ob ein horizontaler Strahl von (px,py) nach rechts die
+    ' Kante schneidet; die Anzahl der Schnitte (Paritaet) entscheidet
+    ' innen/aussen. "<"/">" werden ueber GeIsGE nachgebildet (a>b <=>
+    ' NICHT(b>=a) <=> 1-GeIsGE(b,a)), das Umschalten von ppInside per
+    ' "1-ppInside" (reine Arithmetik, kein weiterer Vergleich noetig).
+    ' EHRLICHE Grenze: wie jeder Ray-Casting-Algorithmus liefert diese
+    ' Function am Rand/bei horizontalen Kanten durch py exakt durch einen
+    ' Scheitelpunkt ein unspezifiziertes (aber deterministisches)
+    ' Ergebnis - Standardverhalten, keine Einschraenkung dieser
+    ' Implementierung. Host-seitig gegen eine handgeschriebene Python-
+    ' Referenzimplementierung fuer Quadrat UND Dreieck verifiziert (siehe
+    ' Baustein-28-Notiz in project_nova_stdlib_mandate.md).
+    Function PointInPolygon(polyAddr As Integer, count As Integer, px As Double, py As Double) As Int32
+        Dim ppInside As Integer = 0
+        Dim ppJ As Integer = 0
+        ppJ = count - 1
+        Dim ppI As Integer = 0
+        While ppI < count
+            Dim ppXi As Double = 0.0
+            ppXi = PeekDoubleAt(polyAddr, ppI * 16)
+            Dim ppYi As Double = 0.0
+            ppYi = PeekDoubleAt(polyAddr, ppI * 16 + 8)
+            Dim ppXj As Double = 0.0
+            ppXj = PeekDoubleAt(polyAddr, ppJ * 16)
+            Dim ppYj As Double = 0.0
+            ppYj = PeekDoubleAt(polyAddr, ppJ * 16 + 8)
+
+            Dim ppGEi As Integer = 0
+            ppGEi = GeIsGE(py, ppYi)
+            Dim ppFlagI As Integer = 0
+            ppFlagI = 1 - ppGEi
+            Dim ppGEj As Integer = 0
+            ppGEj = GeIsGE(py, ppYj)
+            Dim ppFlagJ As Integer = 0
+            ppFlagJ = 1 - ppGEj
+
+            If ppFlagI <> ppFlagJ Then
+                Dim ppDiffX As Double = 0.0
+                ppDiffX = ppXj - ppXi
+                Dim ppDiffY As Double = 0.0
+                ppDiffY = py - ppYi
+                Dim ppProd As Double = 0.0
+                ppProd = ppDiffX * ppDiffY
+                Dim ppDenomY As Double = 0.0
+                ppDenomY = ppYj - ppYi
+                Dim ppQuot As Double = 0.0
+                ppQuot = ppProd / ppDenomY
+                Dim ppXint As Double = 0.0
+                ppXint = ppQuot + ppXi
+
+                Dim ppGEx As Integer = 0
+                ppGEx = GeIsGE(px, ppXint)
+                Dim ppLess As Integer = 0
+                ppLess = 1 - ppGEx
+                If ppLess = 1 Then
+                    ppInside = 1 - ppInside
+                End If
+            End If
+
+            ppJ = ppI
+            ppI = ppI + 1
+        End While
+        Return ppInside
+    End Function
+
+    ' LineIntersection(lineAAddr, lineBAddr, outAddr) - Baustein 28:
+    ' Schnittpunkt der Gerade durch lineAAddr=(ax,ay,bx,by) (4 Doubles, je
+    ' 8 Byte, wie poly-Punkte oben) mit der Gerade durch
+    ' lineBAddr=(cx,cy,dx,dy). ACHT einzelne Double-Parameter (ax..dy)
+    ' plus outAddr haetten das NovaLang v0.9-Limit von 8 Parametern pro
+    ' Function ueberschritten - deshalb per Adresse wie PointInPolygon,
+    ' nicht per Einzelwerten. Urspruenglich zurueckgestellt, weil ein
+    ' zweiter Rueckgabewert (der Schnittpunkt hat zwei Koordinaten)
+    ' gebraucht wird - seit NovaLang v0.27 per Ausgabepuffer-Adresse
+    ' outAddr moeglich (ix bei outAddr+0, iy bei outAddr+8). Liefert 1 bei
+    ' Erfolg, 0 wenn die Geraden parallel/identisch sind (Nenner exakt
+    ' 0.0 - geprueft per GeIsGE in beide Richtungen, da NovaLang keinen
+    ' direkten Double-Gleichheitsvergleich kennt). Standardformel per
+    ' Cramer'scher Regel. Host-seitig verifiziert: Schnittpunkt der
+    ' Diagonalen des Quadrats (0,0)-(4,4) und (0,4)-(4,0) = (2,2);
+    ' paralleles Geradenpaar liefert 0.
+    Function LineIntersection(lineAAddr As Integer, lineBAddr As Integer, outAddr As Integer) As Int32
+        Dim liAx As Double = 0.0
+        liAx = PeekDoubleAt(lineAAddr, 0)
+        Dim liAy As Double = 0.0
+        liAy = PeekDoubleAt(lineAAddr, 8)
+        Dim liBx As Double = 0.0
+        liBx = PeekDoubleAt(lineAAddr, 16)
+        Dim liBy As Double = 0.0
+        liBy = PeekDoubleAt(lineAAddr, 24)
+        Dim liCx As Double = 0.0
+        liCx = PeekDoubleAt(lineBAddr, 0)
+        Dim liCy As Double = 0.0
+        liCy = PeekDoubleAt(lineBAddr, 8)
+        Dim liDx As Double = 0.0
+        liDx = PeekDoubleAt(lineBAddr, 16)
+        Dim liDy As Double = 0.0
+        liDy = PeekDoubleAt(lineBAddr, 24)
+
+        Dim liBAx As Double = 0.0
+        liBAx = liBx - liAx
+        Dim liDCy As Double = 0.0
+        liDCy = liDy - liCy
+        Dim liBAy As Double = 0.0
+        liBAy = liBy - liAy
+        Dim liDCx As Double = 0.0
+        liDCx = liDx - liCx
+
+        Dim liTerm1 As Double = 0.0
+        liTerm1 = liBAx * liDCy
+        Dim liTerm2 As Double = 0.0
+        liTerm2 = liBAy * liDCx
+        Dim liDenom As Double = 0.0
+        liDenom = liTerm1 - liTerm2
+
+        Dim liGE1 As Integer = 0
+        liGE1 = GeIsGE(liDenom, 0.0)
+        Dim liGE2 As Integer = 0
+        liGE2 = GeIsGE(0.0, liDenom)
+        Dim liIsZero As Integer = 0
+        liIsZero = liGE1 * liGE2
+        If liIsZero = 1 Then
+            Return 0
+        End If
+
+        Dim liCAx As Double = 0.0
+        liCAx = liCx - liAx
+        Dim liCAy As Double = 0.0
+        liCAy = liCy - liAy
+        Dim liT1 As Double = 0.0
+        liT1 = liCAx * liDCy
+        Dim liT2 As Double = 0.0
+        liT2 = liCAy * liDCx
+        Dim liNumer As Double = 0.0
+        liNumer = liT1 - liT2
+        Dim liT As Double = 0.0
+        liT = liNumer / liDenom
+
+        Dim liIx As Double = 0.0
+        liIx = liT * liBAx
+        liIx = liIx + liAx
+        Dim liIy As Double = 0.0
+        liIy = liT * liBAy
+        liIy = liIy + liAy
+
+        PokeDoubleAt(outAddr, 0, liIx)
+        PokeDoubleAt(outAddr, 8, liIy)
+        Return 1
+    End Function
+End Module

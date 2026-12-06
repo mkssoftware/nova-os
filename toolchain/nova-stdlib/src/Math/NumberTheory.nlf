@@ -1,0 +1,209 @@
+' NumberTheory.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Zahlentheorie" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 10 - EIGENE Datei pro Funktionsgruppe).
+'
+' Nutzt die ECHTE Ganzzahl-Multiplikation/-Division/-Modulo (NovaLang
+' v0.25, siehe NOVALANG_SPEC_v0.25.md). Installiert unter
+' /System/libary/standart/Math/NumberTheory.nlm.
+'
+' WICHTIG (siehe NOVALANG_SPEC_v0.9.md/parser.c): "Dim"-Variablen sind
+' NICHT pro Function gescopt, sondern UNGEMANGELT auf Modulebene
+' registriert (nur Parameter werden gemangelt) - jeder Name innerhalb
+' dieser Datei muss deshalb MODULWEIT eindeutig sein, auch wenn er nur
+' innerhalb einer Function benutzt wird (daher die funktionsspezifischen
+' Praefixe wie "gcdX"/"factResult" statt schlichter "x"/"result").
+'
+' Baustein 29 (2026-12-05): Binomial/Permutation/NextPrime ergaenzt -
+' NICHT durch eine fehlende Sprachgrundlage blockiert (anders als die
+' meisten anderen in dieser Session nachgereichten Functions), sondern
+' urspruenglich nur zurueckgestellt, um fruehere Bausteine klein zu
+' halten. Binomial(n,k) nutzt die inkrementelle Formel
+' result=result*(n-k+i)/i (i=1..k) statt n!/(k!*(n-k)!) direkt - bei
+' JEDEM Schritt ist result*(n-k+i) exakt durch i teilbar (zahlentheoretisch
+' bewiesene Eigenschaft dieser Multiplikationsreihenfolge), dadurch bleibt
+' das Zwischenergebnis fuer deutlich groessere n/k im 32-Bit-Bereich als
+' bei der direkten Fakultaets-Formel - ABER wie Factorial() oben ist auch
+' diese Function NICHT ueberlauf-GEPRUEFT (32-Bit-Integer, wird bei
+' hinreichend grossem n/k einfach falsch, konsistent mit der bestehenden,
+' bereits akzeptierten Factorial-Grenze). Permutation(n,k)=n*(n-1)*...*
+' (n-k+1) braucht demgegenueber GAR KEINE Division (reine fortlaufende
+' Multiplikation). NextPrime(n) zaehlt ab n+1 aufwaerts und ruft das
+' bestehende IsPrime() auf (selbes Modul, normaler Function-Aufruf - kein
+' Cross-Modul-Import noetig). Host-seitig gegen Pythons math.comb/
+' math.perm verifiziert.
+' IsPowerOfTwo/NextPowerOfTwo/PreviousPowerOfTwo nutzen Division/
+' Multiplikation mit 2 (NovaLang kennt noch KEINE Bitoperationen) -
+' korrekt, nur nicht bit-trick-optimiert.
+Module NumberTheory
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' GCD(a, b): groesster gemeinsamer Teiler (euklidischer Algorithmus).
+    Function GCD(a As Integer, b As Integer) As Int32
+        Dim gcdX As Integer = 0
+        gcdX = a
+        Dim gcdY As Integer = 0
+        gcdY = b
+        Dim gcdR As Integer = 0
+        While gcdY <> 0
+            gcdR = gcdX % gcdY
+            gcdX = gcdY
+            gcdY = gcdR
+        End While
+        Return gcdX
+    End Function
+
+    ' LCM(a, b): kleinstes gemeinsames Vielfaches.
+    Function LCM(a As Integer, b As Integer) As Int32
+        Dim lcmG As Integer = 0
+        lcmG = GCD(a, b)
+        Dim lcmQ As Integer = 0
+        lcmQ = a / lcmG
+        Dim lcmResult As Integer = 0
+        lcmResult = lcmQ * b
+        Return lcmResult
+    End Function
+
+    ' Factorial(n): Fakultaet.
+    Function Factorial(n As Integer) As Int32
+        Dim factResult As Integer = 1
+        factResult = 1
+        Dim factI As Integer = 1
+        factI = 1
+        While factI <= n
+            factResult = factResult * factI
+            factI = factI + 1
+        End While
+        Return factResult
+    End Function
+
+    ' IsPrime(n): Primzahlpruefung (Probedivision).
+    Function IsPrime(n As Integer) As Int32
+        If n < 2 Then
+            Return 0
+        End If
+        Dim primeI As Integer = 2
+        primeI = 2
+        Dim primeR As Integer = 0
+        While primeI < n
+            primeR = n % primeI
+            If primeR = 0 Then
+                Return 0
+            End If
+            primeI = primeI + 1
+        End While
+        Return 1
+    End Function
+
+    ' Fibonacci(n): n-te Fibonacci-Zahl (iterativ, n >= 0).
+    Function Fibonacci(n As Integer) As Int32
+        If n <= 0 Then
+            Return 0
+        End If
+        If n = 1 Then
+            Return 1
+        End If
+        Dim fibA As Integer = 0
+        fibA = 0
+        Dim fibB As Integer = 1
+        fibB = 1
+        Dim fibI As Integer = 2
+        fibI = 2
+        Dim fibTemp As Integer = 0
+        While fibI <= n
+            fibTemp = fibA + fibB
+            fibA = fibB
+            fibB = fibTemp
+            fibI = fibI + 1
+        End While
+        Return fibB
+    End Function
+
+    ' IsPowerOfTwo(n): prueft, ob n eine Zweierpotenz ist (n > 0).
+    Function IsPowerOfTwo(n As Integer) As Int32
+        If n <= 0 Then
+            Return 0
+        End If
+        Dim powX As Integer = 0
+        powX = n
+        Dim powR As Integer = 0
+        While powX > 1
+            powR = powX % 2
+            If powR <> 0 Then
+                Return 0
+            End If
+            powX = powX / 2
+        End While
+        Return 1
+    End Function
+
+    ' NextPowerOfTwo(n): naechste Zweierpotenz >= n (n >= 0).
+    Function NextPowerOfTwo(n As Integer) As Int32
+        Dim nxtP As Integer = 1
+        nxtP = 1
+        While nxtP < n
+            nxtP = nxtP * 2
+        End While
+        Return nxtP
+    End Function
+
+    ' PreviousPowerOfTwo(n): vorherige Zweierpotenz <= n (n >= 1).
+    Function PreviousPowerOfTwo(n As Integer) As Int32
+        Dim prevP As Integer = 1
+        prevP = 1
+        Dim prevNextP As Integer = 0
+        prevNextP = prevP * 2
+        While prevNextP <= n
+            prevP = prevNextP
+            prevNextP = prevP * 2
+        End While
+        Return prevP
+    End Function
+
+    ' Binomial(n, k): Binomialkoeffizient C(n,k) - siehe Dateikopf.
+    Function Binomial(n As Integer, k As Integer) As Int32
+        Dim binResult As Integer = 1
+        binResult = 1
+        Dim binI As Integer = 1
+        binI = 1
+        While binI <= k
+            Dim binNMinusK As Integer = 0
+            binNMinusK = n - k
+            Dim binFactor As Integer = 0
+            binFactor = binNMinusK + binI
+            binResult = binResult * binFactor
+            binResult = binResult / binI
+            binI = binI + 1
+        End While
+        Return binResult
+    End Function
+
+    ' Permutation(n, k): Anzahl geordneter Auswahlen - siehe Dateikopf.
+    Function Permutation(n As Integer, k As Integer) As Int32
+        Dim permResult As Integer = 1
+        permResult = 1
+        Dim permI As Integer = 0
+        permI = 0
+        While permI < k
+            Dim permFactor As Integer = 0
+            permFactor = n - permI
+            permResult = permResult * permFactor
+            permI = permI + 1
+        End While
+        Return permResult
+    End Function
+
+    ' NextPrime(n): naechste Primzahl > n - siehe Dateikopf.
+    Function NextPrime(n As Integer) As Int32
+        Dim npCandidate As Integer = 0
+        npCandidate = n + 1
+        Dim npFound As Integer = 0
+        npFound = IsPrime(npCandidate)
+        While npFound = 0
+            npCandidate = npCandidate + 1
+            npFound = IsPrime(npCandidate)
+        End While
+        Return npCandidate
+    End Function
+End Module

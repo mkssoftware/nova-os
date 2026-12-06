@@ -559,6 +559,43 @@ static NcIntTerm *parse_int_expr(NcParser *p) {
     for (;;) {
         NcIntTerm *term = (NcIntTerm *)calloc(1, sizeof(NcIntTerm));
         term->op = op;
+        if (is_ident(p, "PeekIntAt")) {
+            /* "PeekIntAt(AddrExpr, OffsetExpr)" (v0.27, siehe
+               NOVALANG_SPEC_v0.27.md) - GENERALISIERTE Speicherlese-
+               Operation mit LAUFZEIT-berechneter Adresse (kein
+               benannter Puffer, siehe ast.h is_peek_at-Kommentar).
+               Nur als EINZIGER Term erlaubt (wie Peek mit Laufzeit-
+               Offset-Variable, siehe unten) - der Codegen braucht EAX/
+               ECX/EBX als freie Scratch-Register fuer die Addr+Offset-
+               Berechnung. */
+            if (tail != NULL) {
+                fail(p, "PeekIntAt nur als einziger Term erlaubt (nicht in einer +/--Kette)");
+                free(term);
+                return NULL;
+            }
+            advance(p);
+            expect_kind(p, TOK_LPAREN, "'('");
+            if (p->failed) { free(term); return NULL; }
+            NcIntTerm *addrExpr = parse_int_expr(p);
+            if (p->failed || !addrExpr) { free(term); return NULL; }
+            expect_kind(p, TOK_COMMA, "','");
+            if (p->failed) { free(term); return NULL; }
+            NcIntTerm *offsetExpr = parse_int_expr(p);
+            if (p->failed || !offsetExpr) { free(term); return NULL; }
+            expect_kind(p, TOK_RPAREN, "')'");
+            if (p->failed) { free(term); return NULL; }
+            term->is_peek_at = 1;
+            term->peek_at_addr_expr = addrExpr;
+            term->peek_at_offset_expr = offsetExpr;
+            if (tail) tail->next = term; else head = term;
+            tail = term;
+            if (p->cur.kind == TOK_PLUS) { op = '+'; advance(p); continue; }
+            if (p->cur.kind == TOK_MINUS) { op = '-'; advance(p); continue; }
+            if (p->cur.kind == TOK_STAR) { op = '*'; advance(p); continue; }
+            if (p->cur.kind == TOK_SLASH) { op = '/'; advance(p); continue; }
+            if (p->cur.kind == TOK_PERCENT) { op = '%'; advance(p); continue; }
+            break;
+        }
         int is_peek = 0; uint32_t peek_addr = 0; int peek_width = 0; int64_t lit = 0;
         int offset_is_var = 0; uint32_t offset_var_index = 0;
         int special = try_parse_special_term(p, &is_peek, &peek_addr, &peek_width, &lit,
@@ -649,6 +686,77 @@ static NcDblTerm *parse_dbl_expr(NcParser *p) {
             if (p->failed) { free(term); return NULL; }
             term->is_to_double = 1;
             term->to_double_expr = inner;
+        } else if (is_ident(p, "PeekDouble")) {
+            /* "PeekDouble(buffer, byteOffset)" (v0.27, siehe
+               NOVALANG_SPEC_v0.27.md) - analog zu PeekInt/PeekByte
+               (benannter Puffer, Literal- ODER Variable-Offset), aber
+               8 Byte breit (movsd statt mov/movzx). Nur als EINZIGER
+               Term einer Expression erlaubt (einfachste, sichere
+               Grenze - vermeidet jede Diskussion um XMM1-Akkumulator-
+               Kollisionen analog zum Peek-Variable-Offset-Fall in
+               parse_int_expr()). */
+            if (tail != NULL) {
+                fail(p, "PeekDouble nur als einziger Term erlaubt (nicht in einer +/--/*//-Kette)");
+                free(term);
+                return NULL;
+            }
+            advance(p);
+            expect_kind(p, TOK_LPAREN, "'('");
+            if (p->failed) { free(term); return NULL; }
+            if (p->cur.kind != TOK_IDENT) { fail(p, "Puffername erwartet (PeekDouble)"); free(term); return NULL; }
+            int bidx = find_buffer(p, p->cur.text, p->cur.len);
+            if (bidx < 0) { fail(p, "unbekannter Puffer (nicht per 'Dim ... As Buffer' definiert)"); free(term); return NULL; }
+            advance(p);
+            expect_kind(p, TOK_COMMA, "','");
+            if (p->failed) { free(term); return NULL; }
+            if (p->cur.kind == TOK_INT) {
+                int64_t offset = p->cur.int_val;
+                if (offset < 0 || offset + 8 > (int64_t)p->mod->buf_size[bidx]) {
+                    fail(p, "PeekDouble-Offset ausserhalb des Puffers");
+                    free(term);
+                    return NULL;
+                }
+                term->peek_dbl_addr = buffer_addr(p, bidx) + (uint32_t)offset;
+                term->peek_dbl_offset_is_var = 0;
+                advance(p);
+            } else if (p->cur.kind == TOK_IDENT) {
+                int vidx = lookup_var(p, p->cur.text, p->cur.len);
+                if (vidx < 0) { fail(p, "unbekannte Integer-Variable als PeekDouble-Offset"); free(term); return NULL; }
+                term->peek_dbl_addr = buffer_addr(p, bidx);
+                term->peek_dbl_offset_is_var = 1;
+                term->peek_dbl_offset_var_index = (uint32_t)vidx;
+                advance(p);
+            } else {
+                fail(p, "Ganzzahl-Byteoffset oder Integer-Variable erwartet (PeekDouble)");
+                free(term);
+                return NULL;
+            }
+            expect_kind(p, TOK_RPAREN, "')'");
+            if (p->failed) { free(term); return NULL; }
+            term->is_peek_double = 1;
+        } else if (is_ident(p, "PeekDoubleAt")) {
+            /* "PeekDoubleAt(AddrExpr, OffsetExpr)" (v0.27) -
+               generalisiert wie PeekIntAt (parse_int_expr()), aber fuer
+               Double (movsd statt mov). Nur als EINZIGER Term erlaubt. */
+            if (tail != NULL) {
+                fail(p, "PeekDoubleAt nur als einziger Term erlaubt (nicht in einer +/--/*//-Kette)");
+                free(term);
+                return NULL;
+            }
+            advance(p);
+            expect_kind(p, TOK_LPAREN, "'('");
+            if (p->failed) { free(term); return NULL; }
+            NcIntTerm *addrExpr = parse_int_expr(p);
+            if (p->failed || !addrExpr) { free(term); return NULL; }
+            expect_kind(p, TOK_COMMA, "','");
+            if (p->failed) { free(term); return NULL; }
+            NcIntTerm *offsetExpr = parse_int_expr(p);
+            if (p->failed || !offsetExpr) { free(term); return NULL; }
+            expect_kind(p, TOK_RPAREN, "')'");
+            if (p->failed) { free(term); return NULL; }
+            term->is_peek_dbl_at = 1;
+            term->peek_dbl_at_addr_expr = addrExpr;
+            term->peek_dbl_at_offset_expr = offsetExpr;
         } else if (is_ident(p, "Sqrt")) {
             /* "Sqrt(Literal|Variable)" (v0.24, siehe NOVALANG_SPEC_v0.24.md)
                - ECHTE sqrtsd-Hardwareinstruktion (siehe codegen_x86.c
@@ -1009,6 +1117,103 @@ static NcStmt *parse_poke(NcParser *p, int width) {
     st->poke_offset_is_var = offset_is_var;
     st->poke_offset_var_index = offset_var_index;
     st->poke_value = value;
+    return st;
+}
+
+/* "PokeDouble(buffer, byteOffset, DblExpr)" (v0.27, siehe
+   NOVALANG_SPEC_v0.27.md) - 8-Byte-Variante von PokeInt/PokeByte fuer
+   einen BENANNTEN Puffer (gleiche Literal-/Variable-Offset-Logik wie
+   parse_poke() oben), aber der Wert ist ein VOLLER DblExpr statt eines
+   einzelnen NcSysArg (Doubles kommen aus XMM0, nicht EAX). */
+static NcStmt *parse_poke_double(NcParser *p) {
+    advance(p); /* "PokeDouble" */
+    expect_kind(p, TOK_LPAREN, "'('");
+    if (p->failed) return NULL;
+    if (p->cur.kind != TOK_IDENT) { fail(p, "Puffername erwartet (PokeDouble)"); return NULL; }
+    int idx = find_buffer(p, p->cur.text, p->cur.len);
+    if (idx < 0) { fail(p, "unbekannter Puffer (nicht per 'Dim ... As Buffer' definiert)"); return NULL; }
+    advance(p);
+    expect_kind(p, TOK_COMMA, "','");
+    if (p->failed) return NULL;
+
+    int offset_is_var = 0;
+    uint32_t offset_var_index = 0;
+    uint32_t resolved_addr = 0;
+    if (p->cur.kind == TOK_INT) {
+        int64_t offset = p->cur.int_val;
+        if (offset < 0 || offset + 8 > (int64_t)p->mod->buf_size[idx]) { fail(p, "PokeDouble-Offset ausserhalb des Puffers"); return NULL; }
+        resolved_addr = buffer_addr(p, idx) + (uint32_t)offset;
+        advance(p);
+    } else if (p->cur.kind == TOK_IDENT) {
+        int vidx = lookup_var(p, p->cur.text, p->cur.len);
+        if (vidx < 0) { fail(p, "unbekannte Integer-Variable als PokeDouble-Offset"); return NULL; }
+        offset_is_var = 1;
+        offset_var_index = (uint32_t)vidx;
+        resolved_addr = buffer_addr(p, idx);
+        advance(p);
+    } else {
+        fail(p, "Ganzzahl-Byteoffset oder Integer-Variable erwartet (PokeDouble)");
+        return NULL;
+    }
+
+    expect_kind(p, TOK_COMMA, "','");
+    if (p->failed) return NULL;
+    NcDblTerm *value = parse_dbl_expr(p);
+    if (p->failed || !value) return NULL;
+    expect_kind(p, TOK_RPAREN, "')'");
+    if (p->failed) return NULL;
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+
+    NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+    st->kind = STMT_POKE_DOUBLE;
+    st->poke_dbl_addr = resolved_addr;
+    st->poke_dbl_offset_is_var = offset_is_var;
+    st->poke_dbl_offset_var_index = offset_var_index;
+    st->poke_dbl_value = value;
+    return st;
+}
+
+/* "PokeIntAt(AddrExpr, OffsetExpr, ValueExpr)" bzw. "PokeDoubleAt(...,
+   DblExpr)" (v0.27, siehe NOVALANG_SPEC_v0.27.md) - generalisierte
+   Speicherschreib-Operation mit LAUFZEIT-berechneter Adresse (kein
+   benannter Puffer, siehe ast.h is_peek_at-Kommentar) - macht Arrays/
+   Mehrfach-Rueckgabewerte ueber Funktionsgrenzen hinweg moeglich
+   (Aufrufer uebergibt AddressOf(buf) als gewoehnliches Integer-
+   Argument). is_double waehlt zwischen den beiden Varianten. */
+static NcStmt *parse_poke_at(NcParser *p, int is_double) {
+    advance(p); /* "PokeIntAt" oder "PokeDoubleAt" */
+    expect_kind(p, TOK_LPAREN, "'('");
+    if (p->failed) return NULL;
+    NcIntTerm *addrExpr = parse_int_expr(p);
+    if (p->failed || !addrExpr) return NULL;
+    expect_kind(p, TOK_COMMA, "','");
+    if (p->failed) return NULL;
+    NcIntTerm *offsetExpr = parse_int_expr(p);
+    if (p->failed || !offsetExpr) return NULL;
+    expect_kind(p, TOK_COMMA, "','");
+    if (p->failed) return NULL;
+
+    NcIntTerm *intValue = NULL;
+    NcDblTerm *dblValue = NULL;
+    if (is_double) {
+        dblValue = parse_dbl_expr(p);
+        if (p->failed || !dblValue) return NULL;
+    } else {
+        intValue = parse_int_expr(p);
+        if (p->failed || !intValue) return NULL;
+    }
+    expect_kind(p, TOK_RPAREN, "')'");
+    if (p->failed) return NULL;
+    expect_kind(p, TOK_NEWLINE, "Zeilenende");
+    if (p->failed) return NULL;
+
+    NcStmt *st = (NcStmt *)calloc(1, sizeof(NcStmt));
+    st->kind = is_double ? STMT_POKE_DOUBLE_AT : STMT_POKE_INT_AT;
+    st->poke_at_addr_expr = addrExpr;
+    st->poke_at_offset_expr = offsetExpr;
+    st->poke_at_int_value = intValue;
+    st->poke_at_dbl_value = dblValue;
     return st;
 }
 
@@ -1504,10 +1709,16 @@ static NcStmt *parse_stmt_list(NcParser *p, int allow_else_stop, int allow_catch
             st = parse_poke(p, 4);
         } else if (is_ident(p, "PokeByte")) {
             st = parse_poke(p, 1);
+        } else if (is_ident(p, "PokeDouble")) {
+            st = parse_poke_double(p);
+        } else if (is_ident(p, "PokeIntAt")) {
+            st = parse_poke_at(p, 0);
+        } else if (is_ident(p, "PokeDoubleAt")) {
+            st = parse_poke_at(p, 1);
         } else if (p->cur.kind == TOK_IDENT && lookup_var(p, p->cur.text, p->cur.len) >= 0) {
             st = parse_assign(p);
         } else {
-            fail(p, "Anweisung erwartet (Dim/Const/Console.WriteLine/Return/Throw/Try/If/While/Zuweisung/PokeInt/PokeByte/PokeString)");
+            fail(p, "Anweisung erwartet (Dim/Const/Console.WriteLine/Return/Throw/Try/If/While/Zuweisung/PokeInt/PokeByte/PokeDouble/PokeIntAt/PokeDoubleAt/PokeString)");
             return head;
         }
         if (p->failed) return head;

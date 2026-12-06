@@ -1,0 +1,278 @@
+' hello_statistics.nova - Beweisprogramm fuer Math/Statistics.nlf
+' Baustein 23, TEIL 1/2 (die reinen Einzel-Array-Aggregate: Sum/
+' Product/Mean/Variance/StandardDeviation/Range/RMS/HarmonicMean - die
+' zweistelligen/Mehrfach-Puffer-Functions Covariance/Correlation/
+' WeightedMean/MovingAverage/LinearRegression stehen in
+' hello_statistics2.nova, weil EIN kombiniertes Testprogramm das
+' NovaLang v0.3-Limit von 64 Integer-Variablen PRO MODUL ueberschritten
+' haette - Function-PARAMETER zaehlen dort mit, siehe NOVALANG_SPEC_
+' v0.3.md/parser.c). Dupliziert die Functions lokal (wie alle
+' bisherigen hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch
+' KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig verifiziert (data = [2,4,4,4,5,5,7,9]):
+'   Mean=5.0, Variance=4.0, StdDev=2.0, Range=7.0,
+'   RMS~=5.3852, HarmonicMean~=4.2018, Product=201600
+Module HelloStatistics
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim data As Buffer(64)
+        Dim dataAddr As Integer = 0
+        dataAddr = AddressOf(data)
+        PokeDoubleAt(dataAddr, 0, 2.0)
+        PokeDoubleAt(dataAddr, 8, 4.0)
+        PokeDoubleAt(dataAddr, 16, 4.0)
+        PokeDoubleAt(dataAddr, 24, 4.0)
+        PokeDoubleAt(dataAddr, 32, 5.0)
+        PokeDoubleAt(dataAddr, 40, 5.0)
+        PokeDoubleAt(dataAddr, 48, 7.0)
+        PokeDoubleAt(dataAddr, 56, 9.0)
+
+        Dim mn As Double = 0.0
+        mn = Mean(dataAddr, 8)
+        Dim mnInt As Integer = 0
+        mnInt = ToInt(mn * 1000.0)
+        If mnInt <> 5000 Then
+            ok = 0
+            Console.WriteLine("DIAG: Mean wrong")
+        End If
+
+        Dim vr As Double = 0.0
+        vr = Variance(dataAddr, 8)
+        Dim vrInt As Integer = 0
+        vrInt = ToInt(vr * 1000.0)
+        If vrInt <> 4000 Then
+            ok = 0
+            Console.WriteLine("DIAG: Variance wrong")
+        End If
+
+        Dim sd As Double = 0.0
+        sd = StandardDeviation(dataAddr, 8)
+        Dim sdInt As Integer = 0
+        sdInt = ToInt(sd * 1000.0)
+        If sdInt <> 2000 Then
+            ok = 0
+            Console.WriteLine("DIAG: StandardDeviation wrong")
+        End If
+
+        Dim rg As Double = 0.0
+        rg = Range(dataAddr, 8)
+        Dim rgInt As Integer = 0
+        rgInt = ToInt(rg * 1000.0)
+        If rgInt <> 7000 Then
+            ok = 0
+            Console.WriteLine("DIAG: Range wrong")
+        End If
+
+        Dim rm As Double = 0.0
+        rm = RMS(dataAddr, 8)
+        Dim rmInt As Integer = 0
+        rmInt = ToInt(rm * 1000.0)
+        If rmInt < 5384 Then
+            ok = 0
+            Console.WriteLine("DIAG: RMS too low")
+        End If
+        If rmInt > 5386 Then
+            ok = 0
+            Console.WriteLine("DIAG: RMS too high")
+        End If
+
+        Dim hm As Double = 0.0
+        hm = HarmonicMean(dataAddr, 8)
+        Dim hmInt As Integer = 0
+        hmInt = ToInt(hm * 1000.0)
+        If hmInt < 4200 Then
+            ok = 0
+            Console.WriteLine("DIAG: HarmonicMean too low")
+        End If
+        If hmInt > 4202 Then
+            ok = 0
+            Console.WriteLine("DIAG: HarmonicMean too high")
+        End If
+
+        Dim pr As Double = 0.0
+        pr = Product(dataAddr, 8)
+        Dim prInt As Integer = 0
+        prInt = ToInt(pr)
+        If prInt <> 201600 Then
+            ok = 0
+            Console.WriteLine("DIAG: Product wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("statistics part1 is correct")
+        Else
+            Console.WriteLine("statistics part1 is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function Sum(addr As Integer, count As Integer) As Double
+        Dim smTotal As Double = 0.0
+        smTotal = 0.0
+        Dim smI As Integer = 0
+        smI = 0
+        While smI < count
+            Dim smV As Double = 0.0
+            smV = PeekDoubleAt(addr, smI * 8)
+            smTotal = smTotal + smV
+            smI = smI + 1
+        End While
+        Return smTotal
+    End Function
+
+    Function Product(addr As Integer, count As Integer) As Double
+        Dim prProd As Double = 1.0
+        prProd = 1.0
+        Dim prI As Integer = 0
+        prI = 0
+        While prI < count
+            Dim prV As Double = 0.0
+            prV = PeekDoubleAt(addr, prI * 8)
+            prProd = prProd * prV
+            prI = prI + 1
+        End While
+        Return prProd
+    End Function
+
+    Function Mean(addr As Integer, count As Integer) As Double
+        Dim mnSum As Double = 0.0
+        mnSum = Sum(addr, count)
+        Dim mnCnt As Double = 0.0
+        mnCnt = ToDouble(count)
+        Dim mnResult As Double = 0.0
+        mnResult = mnSum / mnCnt
+        Return mnResult
+    End Function
+
+    Function Variance(addr As Integer, count As Integer) As Double
+        Dim vrMean As Double = 0.0
+        vrMean = Mean(addr, count)
+        Dim vrSumSq As Double = 0.0
+        vrSumSq = 0.0
+        Dim vrI As Integer = 0
+        vrI = 0
+        While vrI < count
+            Dim vrV As Double = 0.0
+            vrV = PeekDoubleAt(addr, vrI * 8)
+            Dim vrDiff As Double = 0.0
+            vrDiff = vrV - vrMean
+            Dim vrDiffSq As Double = 0.0
+            vrDiffSq = vrDiff * vrDiff
+            vrSumSq = vrSumSq + vrDiffSq
+            vrI = vrI + 1
+        End While
+        Dim vrCnt As Double = 0.0
+        vrCnt = ToDouble(count)
+        Dim vrResult As Double = 0.0
+        vrResult = vrSumSq / vrCnt
+        Return vrResult
+    End Function
+
+    Function StandardDeviation(addr As Integer, count As Integer) As Double
+        Dim sdVar As Double = 0.0
+        sdVar = Variance(addr, count)
+        Dim sdResult As Double = 0.0
+        sdResult = Sqrt(sdVar)
+        Return sdResult
+    End Function
+
+    Function Range(addr As Integer, count As Integer) As Double
+        Dim rgMin As Double = 0.0
+        rgMin = PeekDoubleAt(addr, 0)
+        Dim rgMax As Double = 0.0
+        rgMax = PeekDoubleAt(addr, 0)
+        Dim rgI As Integer = 1
+        rgI = 1
+        While rgI < count
+            Dim rgV As Double = 0.0
+            rgV = PeekDoubleAt(addr, rgI * 8)
+            Dim rgGeMax As Integer = 0
+            rgGeMax = StatIsGE(rgV, rgMax)
+            If rgGeMax = 1 Then
+                rgMax = rgV
+            End If
+            Dim rgLeMin As Integer = 0
+            rgLeMin = StatIsGE(rgMin, rgV)
+            If rgLeMin = 1 Then
+                rgMin = rgV
+            End If
+            rgI = rgI + 1
+        End While
+        Dim rgResult As Double = 0.0
+        rgResult = rgMax - rgMin
+        Return rgResult
+    End Function
+
+    Function RMS(addr As Integer, count As Integer) As Double
+        Dim rmSumSq As Double = 0.0
+        rmSumSq = 0.0
+        Dim rmI As Integer = 0
+        rmI = 0
+        While rmI < count
+            Dim rmV As Double = 0.0
+            rmV = PeekDoubleAt(addr, rmI * 8)
+            Dim rmVSq As Double = 0.0
+            rmVSq = rmV * rmV
+            rmSumSq = rmSumSq + rmVSq
+            rmI = rmI + 1
+        End While
+        Dim rmCnt As Double = 0.0
+        rmCnt = ToDouble(count)
+        Dim rmMeanSq As Double = 0.0
+        rmMeanSq = rmSumSq / rmCnt
+        Dim rmResult As Double = 0.0
+        rmResult = Sqrt(rmMeanSq)
+        Return rmResult
+    End Function
+
+    Function HarmonicMean(addr As Integer, count As Integer) As Double
+        Dim hmSumRecip As Double = 0.0
+        hmSumRecip = 0.0
+        Dim hmI As Integer = 0
+        hmI = 0
+        While hmI < count
+            Dim hmV As Double = 0.0
+            hmV = PeekDoubleAt(addr, hmI * 8)
+            Dim hmRecip As Double = 0.0
+            hmRecip = 1.0 / hmV
+            hmSumRecip = hmSumRecip + hmRecip
+            hmI = hmI + 1
+        End While
+        Dim hmCnt As Double = 0.0
+        hmCnt = ToDouble(count)
+        Dim hmResult As Double = 0.0
+        hmResult = hmCnt / hmSumRecip
+        Return hmResult
+    End Function
+
+    Function StatFloorInt(x As Double) As Int32
+        Dim sfiIntVal As Integer = 0
+        sfiIntVal = ToInt(x)
+        Dim sfiTruncD As Double = 0.0
+        sfiTruncD = ToDouble(sfiIntVal)
+        Dim sfiFrac As Double = 0.0
+        sfiFrac = x - sfiTruncD
+        Dim sfiFracScaled As Double = 0.0
+        sfiFracScaled = sfiFrac * 1000000000.0
+        Dim sfiFracInt As Integer = 0
+        sfiFracInt = ToInt(sfiFracScaled)
+        If sfiFracInt < 0 Then
+            Return sfiIntVal - 1
+        End If
+        Return sfiIntVal
+    End Function
+
+    Function StatIsGE(a As Double, b As Double) As Int32
+        Dim sgeDiff As Double = 0.0
+        sgeDiff = a - b
+        Dim sgeFloor As Integer = 0
+        sgeFloor = StatFloorInt(sgeDiff)
+        If sgeFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+End Module

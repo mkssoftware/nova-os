@@ -388,6 +388,14 @@ int ushell_process_initialize(void) {
             serial_puts("NOVA: USHELL Explorer-Dateisystemrechte fehlgeschlagen\r\n");
             return -1;
         }
+        /* 2026-12-04 (Vision-Verdrahtung, "verdrahte alles"): cap_core-
+           Delegations-Capability zusaetzlich zur Security-Bitmaske oben -
+           syscall.c verlangt jetzt BEIDE fuer die TOGGLE_*-Operationen
+           (Defense in Depth, siehe syscall_display_ui_authorized()). */
+        if (syscall_grant_display_ui_capability(explorer_instance.pid) != 0) {
+            serial_puts("NOVA: USHELL Explorer-cap_core-UI-Rechte fehlgeschlagen\r\n");
+            return -1;
+        }
     }
 
     if (width >= SETTINGS_WIN_X + SETTINGS_WIN_W && height >= SETTINGS_WIN_Y + SETTINGS_WIN_H) {
@@ -405,6 +413,10 @@ int ushell_process_initialize(void) {
             serial_puts("NOVA: USHELL Einstellungen-UI-Rechte fehlgeschlagen\r\n");
             return -1;
         }
+        if (syscall_grant_display_ui_capability(settings_instance.pid) != 0) {
+            serial_puts("NOVA: USHELL Einstellungen-cap_core-UI-Rechte fehlgeschlagen\r\n");
+            return -1;
+        }
     }
 
     uint32_t taskbar_buffer_bytes = width * TASKBAR_HEIGHT * 4u;
@@ -419,6 +431,9 @@ int ushell_process_initialize(void) {
     if (security_grant(taskbar_instance.pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) != 0) {
         serial_puts("NOVA: USHELL Taskbar-UI-Rechte fehlgeschlagen\r\n"); return -1;
     }
+    if (syscall_grant_display_ui_capability(taskbar_instance.pid) != 0) {
+        serial_puts("NOVA: USHELL Taskbar-cap_core-UI-Rechte fehlgeschlagen\r\n"); return -1;
+    }
 
     uint32_t startmenu_buffer_bytes = STARTMENU_WIDTH * STARTMENU_HEIGHT * 4u;
     serial_puts("NOVA: USHELL spawn Startmenue, freie PMM-Seiten="); serial_put_hex32(pmm_frame_count()); serial_puts("\r\n");
@@ -427,6 +442,9 @@ int ushell_process_initialize(void) {
     }
     if (security_grant(startmenu_instance.pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) != 0) {
         serial_puts("NOVA: USHELL Startmenue-UI-Rechte fehlgeschlagen\r\n"); return -1;
+    }
+    if (syscall_grant_display_ui_capability(startmenu_instance.pid) != 0) {
+        serial_puts("NOVA: USHELL Startmenue-cap_core-UI-Rechte fehlgeschlagen\r\n"); return -1;
     }
 
     /* Nur der Startmenue-Prozess erhaelt die Shutdown-Capability. */
@@ -456,6 +474,9 @@ int ushell_process_initialize(void) {
     /* Icons toggeln den Explorer per Doppelklick auf das Desktop-Icon. */
     if (security_grant(icons_instance.pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) != 0) {
         serial_puts("NOVA: USHELL Icons-UI-Rechte fehlgeschlagen\r\n"); return -1;
+    }
+    if (syscall_grant_display_ui_capability(icons_instance.pid) != 0) {
+        serial_puts("NOVA: USHELL Icons-cap_core-UI-Rechte fehlgeschlagen\r\n"); return -1;
     }
 
     return 0;

@@ -1,0 +1,147 @@
+' "Hello Logarithms" - Beweisprogramm fuer Nova.Math/Logarithms.nlf
+' (siehe toolchain/nova-stdlib/src/Math/Logarithms.nlf): beweist Ln/Log2/
+' Log10/LogBase, implementiert ueber die wiederholte-Quadratwurzel-
+' Methode (KEIN neuer Compiler-Intrinsic). Testwerte Host-seitig per
+' Python gegen math.log() vorab bestaetigt (siehe
+' project_nova_stdlib_mandate.md).
+Module HelloLogarithms
+
+Function Main() As Int32
+    ' Ln(e) muss ~1.0 sein.
+    Dim eulerNumber As Double = 0.0
+    eulerNumber = 2.718281828459045
+    Dim r1 As Double = 0.0
+    r1 = Ln(eulerNumber)
+    Dim r1Scaled As Double = 0.0
+    r1Scaled = r1 * 1000.0
+    Dim r1Int As Integer = 0
+    r1Int = ToInt(r1Scaled)
+
+    ' Ln(1.0) muss exakt 0.0 sein.
+    Dim r2 As Double = 0.0
+    r2 = Ln(1.0)
+    Dim r2Int As Integer = 0
+    r2Int = ToInt(r2)
+
+    ' Log2(8.0) muss 3.0 sein.
+    Dim r3 As Double = 0.0
+    r3 = Log2(8.0)
+    Dim r3Int As Integer = 0
+    r3Int = ToInt(r3)
+
+    ' Log10(1000.0) muss 3.0 sein.
+    Dim r4 As Double = 0.0
+    r4 = Log10(1000.0)
+    Dim r4Int As Integer = 0
+    r4Int = ToInt(r4)
+
+    ' LogBase(27.0, 3.0) muss 3.0 sein.
+    Dim r5 As Double = 0.0
+    r5 = LogBase(27.0, 3.0)
+    Dim r5Int As Integer = 0
+    r5Int = ToInt(r5)
+
+    ' Ln(0.5) muss negativ sein (~ -0.693), skaliert ~ -693.
+    Dim r6 As Double = 0.0
+    r6 = Ln(0.5)
+    Dim r6Scaled As Double = 0.0
+    r6Scaled = r6 * 1000.0
+    Dim r6Int As Integer = 0
+    r6Int = ToInt(r6Scaled)
+
+    Dim negSevenHundred As Integer = 0
+    negSevenHundred = 0 - 700
+    Dim negSixHundredNinety As Integer = 0
+    negSixHundredNinety = 0 - 690
+
+    If r1Int = 999 Then
+        If r2Int = 0 Then
+            If r3Int = 3 Then
+                If r4Int = 3 Then
+                    If r5Int = 3 Then
+                        If r6Int < negSixHundredNinety Then
+                            If r6Int > negSevenHundred Then
+                                Console.WriteLine("logarithms are correct")
+                            Else
+                                Console.WriteLine("logarithms are WRONG (ln 0.5 range)")
+                            End If
+                        Else
+                            Console.WriteLine("logarithms are WRONG (ln 0.5 sign)")
+                        End If
+                    Else
+                        Console.WriteLine("logarithms are WRONG (logbase)")
+                    End If
+                Else
+                    Console.WriteLine("logarithms are WRONG (log10)")
+                End If
+            Else
+                Console.WriteLine("logarithms are WRONG (log2)")
+            End If
+        Else
+            Console.WriteLine("logarithms are WRONG (ln 1)")
+        End If
+    Else
+        Console.WriteLine("logarithms are WRONG (ln e)")
+    End If
+    Return 0
+End Function
+
+Function Sqrt(x As Double) As Double
+    Return Sqrt(x)
+End Function
+
+Function Ln(x As Double) As Double
+    Dim lnY As Double = 0.0
+    lnY = x
+    Dim lnI As Integer = 0
+    While lnI < 20
+        lnY = Sqrt(lnY)
+        lnI = lnI + 1
+    End While
+
+    Dim lnU As Double = 0.0
+    lnU = lnY - 1.0
+    Dim lnU2 As Double = 0.0
+    lnU2 = lnU * lnU
+    Dim lnU3 As Double = 0.0
+    lnU3 = lnU2 * lnU
+
+    Dim lnHalf As Double = 0.0
+    lnHalf = lnU2 / 2.0
+    Dim lnThird As Double = 0.0
+    lnThird = lnU3 / 3.0
+
+    Dim lnReduced As Double = 0.0
+    lnReduced = lnU - lnHalf
+    lnReduced = lnReduced + lnThird
+
+    Dim lnScale As Double = 0.0
+    lnScale = 1048576.0
+    Return lnReduced * lnScale
+End Function
+
+Function Log2(x As Double) As Double
+    Dim l2Ln As Double = 0.0
+    l2Ln = Ln(x)
+    Dim l2Of2 As Double = 0.0
+    l2Of2 = 0.6931471805599453
+    Return l2Ln / l2Of2
+End Function
+
+Function Log10(x As Double) As Double
+    Dim l10Ln As Double = 0.0
+    l10Ln = Ln(x)
+    Dim l10Of10 As Double = 0.0
+    l10Of10 = 2.302585092994046
+    Return l10Ln / l10Of10
+End Function
+
+Function LogBase(x As Double, logBase As Double) As Double
+    Dim lbLnX As Double = 0.0
+    lbLnX = Ln(x)
+    Dim lbLnBase As Double = 0.0
+    lbLnBase = Ln(logBase)
+    Return lbLnX / lbLnBase
+End Function
+
+End Module

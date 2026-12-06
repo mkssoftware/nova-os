@@ -99,7 +99,7 @@
    dynamische Konvertierung waere der sauberere Langzeit-Fix, ist aber
    bewusst NICHT Teil dieser Aenderung (Scope-Grenze, keine
    Ueberkonstruktion mitten in einer anderen Aufgabe). */
-#define SCHEDULER_THREAD_COUNT 40u
+#define SCHEDULER_THREAD_COUNT 72u
 /* Gemeinsame Standard-Prioritaet fuer scheduler_admit_slot() - siehe dort
    und scheduler.c's SCHEDULER_DEFAULT_PRIORITY-Kommentar (gleiche
    Prioritaet fuer alle dauerhaften Produktions-Slots, da RT_POLICY_EDF

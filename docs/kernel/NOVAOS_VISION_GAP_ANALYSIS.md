@@ -501,3 +501,43 @@ konkretes Subsystem gewählt wird:
    > returned nonzero id". Boot-verifiziert: 0 FEHLGESCHLAGEN,
    > `NOVA_KERNEL_READY`. Weiterhin offen: Benutzerabsichts-Ranking,
    > Solutions, UI, `mark_active`/`mark_idle` fuer Prozess-Capabilities.
+   > **Update (2026-12-04, sechster Baustein, "Verdrahte den Kernel
+   > erstmal mit allen Subsystemen"):** die vier `SYSCALL_CORE_TOGGLE_*`-
+   > Operationen (Startmenue/Explorer/Einstellungen/Autohide) pruefen seit
+   > 2026-11-24 nur die flache `security.c`-Bitmaske
+   > (`SECURITY_CAP_DISPLAY_SYSTEM_UI`) - `cap_core.c`s Delegations-Engine
+   > blieb fuer sie bisher ungenutzt, obwohl KERNEL_GAP_ANALYSIS.md
+   > Abschnitt 2.2 genau das als naechsten Schritt nennt ("Capability-
+   > Enforcement vereinheitlichen"). Jetzt nach demselben Defense-in-
+   > Depth-Muster wie `SYSCALL_CORE_SHUTDOWN` verdrahtet: neue
+   > `syscall_grant_display_ui_capability()`/`syscall_display_ui_
+   > authorized()` (`syscall.c`/`.h`) mit einer kleinen 5-Slot-Tabelle
+   > (anders als Shutdown braucht diese Gruppe bis zu 5 gleichzeitige
+   > Inhaber - Taskbar/Startmenue/Explorer/Einstellungen/Icons), ALLE vier
+   > TOGGLE-Zweige verlangen jetzt BEIDE Mechanismen. `ushell_process.c`
+   > vergibt das neue cap_core-Capability an alle 5 echten UI-Prozesse bei
+   > deren Spawn, zusaetzlich zur bestehenden Security-Bitmaske. Eigener
+   > Selbsttest-Zweig in `syscall_manager_self_test()` (PASS/FAIL/
+   > Idempotenz, analog zum Shutdown-Test) - mit einer wichtigen
+   > Reihenfolge-Faustregel entdeckt: der synthetische Selbsttest-Aufrufer
+   > (PID 1, Kernel-CR3-Fallback) brauchte das neue Capability ZUSAETZLICH
+   > zur bereits erfuellten Bitmaske, sonst waeren die bestehenden TOGGLE-
+   > Selbsttests (die lange vor `ushell_process_initialize()` laufen) neu
+   > gescheitert - geloest durch eine temporaere Testvergabe an PID 1, die
+   > danach wieder zurueckgenommen wird (Tabelle sonst dauerhaft um 1 Slot
+   > verkleinert, einer der 5 echten UI-Prozess-Spawns waere spaeter an
+   > der vollen Tabelle gescheitert). Boot-verifiziert: 2x Debug + 1x
+   > Release, `System Call Interface Selbsttest OK (7/7)`,
+   > `NOVA_KERNEL_READY` erreicht. **Wichtiger Nebenbefund (nicht von
+   > dieser Aenderung verursacht, per Baseline-Vergleich - git stash +
+   > Rebuild + Boot ohne diese Aenderung - zweifelsfrei als vorbestehend
+   > bestaetigt):** 26 `FEHLGESCHLAGEN`-Zeilen ab `NovaLang Testprogramm
+   > 'Hello Trig' spawnen` bis `NovaShell - spawnen` treten IDENTISCH auch
+   > im unveraenderten Code auf - die vielen seit dem Nova-Stdlib-Auftrag
+   > permanent in `kmain.c` eingebetteten `hello_*`-Beweisprogramme (jedes
+   > bleibt fuer immer auf der Testpartition) scheinen die NovaFS-
+   > Verzeichnis-Kapazitaet bzw. PROCESS_CAPACITY an dieser Boot-Stelle zu
+   > erschoepfen. NICHT in diesem Schritt behoben (eigenstaendiger Befund)
+   > - `NOVA_KERNEL_READY` wird trotzdem erreicht, daher kein Hard-
+   > Blocker, aber eine echte, bisher unentdeckte Regression im Stdlib-
+   > Testpfad.

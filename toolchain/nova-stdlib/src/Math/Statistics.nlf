@@ -1,0 +1,374 @@
+' Statistics.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Statistik" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 12 "Nova.Math.Statistics").
+'
+' Baustein 23 (2026-12-05): ERSTMALS moeglich dank NovaLang v0.27
+' (siehe NOVALANG_SPEC_v0.27.md) - PeekDoubleAt/PokeDoubleAt mit einer
+' per AddressOf(buf) gewonnenen LAUFZEIT-Adresse erlauben zum ersten Mal,
+' ein Array (als "Dim x As Buffer(N)" deklariert, N = Elementanzahl*8)
+' als Function-PARAMETER zu uebergeben - exakt das, was diese gesamte
+' Funktionsgruppe vorher blockierte. Jede Function hier nimmt deshalb
+' "addr As Integer" (die Pufferadresse, von AUSSEN per AddressOf()
+' gewonnen) und "count As Integer" (Elementanzahl) statt eines
+' erfundenen Array-Typs.
+'
+' WICHTIG (siehe NOVALANG_SPEC_v0.9.md/parser.c, exakt wie in
+' NumberTheory.nova dokumentiert): "Dim"-Variablen sind NICHT pro
+' Function gescopt, sondern UNGEMANGELT auf Modulebene registriert -
+' jeder Name muss deshalb MODULWEIT eindeutig sein. Jede Function hier
+' hat deshalb ein eigenes 2-3-Buchstaben-Praefix fuer alle ihre
+' Variablen (sm=Sum, pr=Product, mn=Mean, vr=Variance, sd=
+' StandardDeviation, rg=Range, rm=RMS, hm=HarmonicMean, wm=
+' WeightedMean, cv=Covariance, cr=Correlation, ma=MovingAverage,
+' lr=LinearRegression, sfi/sge=die Vergleichs-Helfer).
+'
+' Variance/StandardDeviation sind die POPULATIONS-Varianten (Division
+' durch n, nicht n-1) - fuer die Stichproben-Variante bruechte man einen
+' eigenen Parameter/eine eigene Function, hier bewusst nicht verdoppelt.
+'
+' MovingAverage/LinearRegression liefern MEHR als einen Wert: beide
+' nutzen PokeDoubleAt auf einen vom Aufrufer per AddressOf() uebergebenen
+' AUSGABE-Puffer (siehe NOVALANG_SPEC_v0.27.md Abschnitt 2 - derselbe
+' Mechanismus, der auch Mehrfach-Rueckgabewerte wie DivRem ermoeglicht).
+'
+' Installiert unter /System/libary/standart/Math/Statistics.nlm.
+Module Statistics
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' StatFloorInt(x)/StatIsGE(a,b): lokal duplizierte Comparison.nova-
+    ' Technik (kein Cross-Modul-Import, wie ueberall in dieser
+    ' Bibliothek) - fuer Range() gebraucht (NovaLang kennt keinen
+    ' echten Double-Vergleichsoperator).
+    Function StatFloorInt(x As Double) As Int32
+        Dim sfiIntVal As Integer = 0
+        sfiIntVal = ToInt(x)
+        Dim sfiTruncD As Double = 0.0
+        sfiTruncD = ToDouble(sfiIntVal)
+        Dim sfiFrac As Double = 0.0
+        sfiFrac = x - sfiTruncD
+        Dim sfiFracScaled As Double = 0.0
+        sfiFracScaled = sfiFrac * 1000000000.0
+        Dim sfiFracInt As Integer = 0
+        sfiFracInt = ToInt(sfiFracScaled)
+        If sfiFracInt < 0 Then
+            Return sfiIntVal - 1
+        End If
+        Return sfiIntVal
+    End Function
+
+    Function StatIsGE(a As Double, b As Double) As Int32
+        Dim sgeDiff As Double = 0.0
+        sgeDiff = a - b
+        Dim sgeFloor As Integer = 0
+        sgeFloor = StatFloorInt(sgeDiff)
+        If sgeFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' Sum(addr, count): Summe aller count Doubles ab addr.
+    Function Sum(addr As Integer, count As Integer) As Double
+        Dim smTotal As Double = 0.0
+        smTotal = 0.0
+        Dim smI As Integer = 0
+        smI = 0
+        While smI < count
+            Dim smV As Double = 0.0
+            smV = PeekDoubleAt(addr, smI * 8)
+            smTotal = smTotal + smV
+            smI = smI + 1
+        End While
+        Return smTotal
+    End Function
+
+    ' Product(addr, count): Produkt aller count Doubles ab addr.
+    Function Product(addr As Integer, count As Integer) As Double
+        Dim prProd As Double = 1.0
+        prProd = 1.0
+        Dim prI As Integer = 0
+        prI = 0
+        While prI < count
+            Dim prV As Double = 0.0
+            prV = PeekDoubleAt(addr, prI * 8)
+            prProd = prProd * prV
+            prI = prI + 1
+        End While
+        Return prProd
+    End Function
+
+    ' Mean(addr, count): arithmetischer Mittelwert.
+    Function Mean(addr As Integer, count As Integer) As Double
+        Dim mnSum As Double = 0.0
+        mnSum = Sum(addr, count)
+        Dim mnCnt As Double = 0.0
+        mnCnt = ToDouble(count)
+        Dim mnResult As Double = 0.0
+        mnResult = mnSum / mnCnt
+        Return mnResult
+    End Function
+
+    ' Variance(addr, count): Populations-Varianz (Division durch n,
+    ' siehe Dateikopf-Kommentar).
+    Function Variance(addr As Integer, count As Integer) As Double
+        Dim vrMean As Double = 0.0
+        vrMean = Mean(addr, count)
+        Dim vrSumSq As Double = 0.0
+        vrSumSq = 0.0
+        Dim vrI As Integer = 0
+        vrI = 0
+        While vrI < count
+            Dim vrV As Double = 0.0
+            vrV = PeekDoubleAt(addr, vrI * 8)
+            Dim vrDiff As Double = 0.0
+            vrDiff = vrV - vrMean
+            Dim vrDiffSq As Double = 0.0
+            vrDiffSq = vrDiff * vrDiff
+            vrSumSq = vrSumSq + vrDiffSq
+            vrI = vrI + 1
+        End While
+        Dim vrCnt As Double = 0.0
+        vrCnt = ToDouble(count)
+        Dim vrResult As Double = 0.0
+        vrResult = vrSumSq / vrCnt
+        Return vrResult
+    End Function
+
+    ' StandardDeviation(addr, count): Sqrt(Variance(addr, count)).
+    Function StandardDeviation(addr As Integer, count As Integer) As Double
+        Dim sdVar As Double = 0.0
+        sdVar = Variance(addr, count)
+        Dim sdResult As Double = 0.0
+        sdResult = Sqrt(sdVar)
+        Return sdResult
+    End Function
+
+    ' Range(addr, count): Spannweite (Maximum - Minimum).
+    Function Range(addr As Integer, count As Integer) As Double
+        Dim rgMin As Double = 0.0
+        rgMin = PeekDoubleAt(addr, 0)
+        Dim rgMax As Double = 0.0
+        rgMax = PeekDoubleAt(addr, 0)
+        Dim rgI As Integer = 1
+        rgI = 1
+        While rgI < count
+            Dim rgV As Double = 0.0
+            rgV = PeekDoubleAt(addr, rgI * 8)
+            Dim rgGeMax As Integer = 0
+            rgGeMax = StatIsGE(rgV, rgMax)
+            If rgGeMax = 1 Then
+                rgMax = rgV
+            End If
+            Dim rgLeMin As Integer = 0
+            rgLeMin = StatIsGE(rgMin, rgV)
+            If rgLeMin = 1 Then
+                rgMin = rgV
+            End If
+            rgI = rgI + 1
+        End While
+        Dim rgResult As Double = 0.0
+        rgResult = rgMax - rgMin
+        Return rgResult
+    End Function
+
+    ' RMS(addr, count): quadratischer Mittelwert (Sqrt(Mittel der
+    ' Quadrate)).
+    Function RMS(addr As Integer, count As Integer) As Double
+        Dim rmSumSq As Double = 0.0
+        rmSumSq = 0.0
+        Dim rmI As Integer = 0
+        rmI = 0
+        While rmI < count
+            Dim rmV As Double = 0.0
+            rmV = PeekDoubleAt(addr, rmI * 8)
+            Dim rmVSq As Double = 0.0
+            rmVSq = rmV * rmV
+            rmSumSq = rmSumSq + rmVSq
+            rmI = rmI + 1
+        End While
+        Dim rmCnt As Double = 0.0
+        rmCnt = ToDouble(count)
+        Dim rmMeanSq As Double = 0.0
+        rmMeanSq = rmSumSq / rmCnt
+        Dim rmResult As Double = 0.0
+        rmResult = Sqrt(rmMeanSq)
+        Return rmResult
+    End Function
+
+    ' HarmonicMean(addr, count): n / Summe(1/x_i).
+    Function HarmonicMean(addr As Integer, count As Integer) As Double
+        Dim hmSumRecip As Double = 0.0
+        hmSumRecip = 0.0
+        Dim hmI As Integer = 0
+        hmI = 0
+        While hmI < count
+            Dim hmV As Double = 0.0
+            hmV = PeekDoubleAt(addr, hmI * 8)
+            Dim hmRecip As Double = 0.0
+            hmRecip = 1.0 / hmV
+            hmSumRecip = hmSumRecip + hmRecip
+            hmI = hmI + 1
+        End While
+        Dim hmCnt As Double = 0.0
+        hmCnt = ToDouble(count)
+        Dim hmResult As Double = 0.0
+        hmResult = hmCnt / hmSumRecip
+        Return hmResult
+    End Function
+
+    ' WeightedMean(addrValues, addrWeights, count): Summe(v*w)/Summe(w).
+    Function WeightedMean(addrValues As Integer, addrWeights As Integer, count As Integer) As Double
+        Dim wmSumVW As Double = 0.0
+        wmSumVW = 0.0
+        Dim wmSumW As Double = 0.0
+        wmSumW = 0.0
+        Dim wmI As Integer = 0
+        wmI = 0
+        While wmI < count
+            Dim wmV As Double = 0.0
+            wmV = PeekDoubleAt(addrValues, wmI * 8)
+            Dim wmW As Double = 0.0
+            wmW = PeekDoubleAt(addrWeights, wmI * 8)
+            Dim wmVW As Double = 0.0
+            wmVW = wmV * wmW
+            wmSumVW = wmSumVW + wmVW
+            wmSumW = wmSumW + wmW
+            wmI = wmI + 1
+        End While
+        Dim wmResult As Double = 0.0
+        wmResult = wmSumVW / wmSumW
+        Return wmResult
+    End Function
+
+    ' Covariance(addrX, addrY, count): Populations-Kovarianz.
+    Function Covariance(addrX As Integer, addrY As Integer, count As Integer) As Double
+        Dim cvMx As Double = 0.0
+        cvMx = Mean(addrX, count)
+        Dim cvMy As Double = 0.0
+        cvMy = Mean(addrY, count)
+        Dim cvSumProd As Double = 0.0
+        cvSumProd = 0.0
+        Dim cvI As Integer = 0
+        cvI = 0
+        While cvI < count
+            Dim cvX As Double = 0.0
+            cvX = PeekDoubleAt(addrX, cvI * 8)
+            Dim cvY As Double = 0.0
+            cvY = PeekDoubleAt(addrY, cvI * 8)
+            Dim cvDx As Double = 0.0
+            cvDx = cvX - cvMx
+            Dim cvDy As Double = 0.0
+            cvDy = cvY - cvMy
+            Dim cvProd As Double = 0.0
+            cvProd = cvDx * cvDy
+            cvSumProd = cvSumProd + cvProd
+            cvI = cvI + 1
+        End While
+        Dim cvCnt As Double = 0.0
+        cvCnt = ToDouble(count)
+        Dim cvResult As Double = 0.0
+        cvResult = cvSumProd / cvCnt
+        Return cvResult
+    End Function
+
+    ' Correlation(addrX, addrY, count): Pearson-Korrelationskoeffizient.
+    Function Correlation(addrX As Integer, addrY As Integer, count As Integer) As Double
+        Dim crCov As Double = 0.0
+        crCov = Covariance(addrX, addrY, count)
+        Dim crSx As Double = 0.0
+        crSx = StandardDeviation(addrX, count)
+        Dim crSy As Double = 0.0
+        crSy = StandardDeviation(addrY, count)
+        Dim crDenom As Double = 0.0
+        crDenom = crSx * crSy
+        Dim crResult As Double = 0.0
+        crResult = crCov / crDenom
+        Return crResult
+    End Function
+
+    ' MovingAverage(addr, count, window, outAddr): schreibt (count-
+    ' window+1) gleitende Mittelwerte ab outAddr, liefert deren Anzahl.
+    Function MovingAverage(addr As Integer, count As Integer, window As Integer, outAddr As Integer) As Int32
+        Dim maOutCount As Integer = 0
+        maOutCount = count - window
+        maOutCount = maOutCount + 1
+        Dim maI As Integer = 0
+        maI = 0
+        While maI < maOutCount
+            Dim maWinSum As Double = 0.0
+            maWinSum = 0.0
+            Dim maJ As Integer = 0
+            maJ = 0
+            While maJ < window
+                Dim maIdx As Integer = 0
+                maIdx = maI + maJ
+                Dim maV As Double = 0.0
+                maV = PeekDoubleAt(addr, maIdx * 8)
+                maWinSum = maWinSum + maV
+                maJ = maJ + 1
+            End While
+            Dim maCnt As Double = 0.0
+            maCnt = ToDouble(window)
+            Dim maAvg As Double = 0.0
+            maAvg = maWinSum / maCnt
+            PokeDoubleAt(outAddr, maI * 8, maAvg)
+            maI = maI + 1
+        End While
+        Return maOutCount
+    End Function
+
+    ' LinearRegression(addrX, addrY, count, outAddr): kleinste Quadrate.
+    ' Liefert die Steigung als Rueckgabewert, schreibt den Achsenabschnitt
+    ' per PokeDoubleAt an outAddr+0 (siehe Dateikopf-Kommentar).
+    Function LinearRegression(addrX As Integer, addrY As Integer, count As Integer, outAddr As Integer) As Double
+        Dim lrSumX As Double = 0.0
+        lrSumX = 0.0
+        Dim lrSumY As Double = 0.0
+        lrSumY = 0.0
+        Dim lrSumXY As Double = 0.0
+        lrSumXY = 0.0
+        Dim lrSumXX As Double = 0.0
+        lrSumXX = 0.0
+        Dim lrI As Integer = 0
+        lrI = 0
+        While lrI < count
+            Dim lrX As Double = 0.0
+            lrX = PeekDoubleAt(addrX, lrI * 8)
+            Dim lrY As Double = 0.0
+            lrY = PeekDoubleAt(addrY, lrI * 8)
+            lrSumX = lrSumX + lrX
+            lrSumY = lrSumY + lrY
+            Dim lrXY As Double = 0.0
+            lrXY = lrX * lrY
+            lrSumXY = lrSumXY + lrXY
+            Dim lrXX As Double = 0.0
+            lrXX = lrX * lrX
+            lrSumXX = lrSumXX + lrXX
+            lrI = lrI + 1
+        End While
+        Dim lrCnt As Double = 0.0
+        lrCnt = ToDouble(count)
+        Dim lrNumerator As Double = 0.0
+        lrNumerator = lrCnt * lrSumXY
+        Dim lrSxSy As Double = 0.0
+        lrSxSy = lrSumX * lrSumY
+        lrNumerator = lrNumerator - lrSxSy
+        Dim lrDenominator As Double = 0.0
+        lrDenominator = lrCnt * lrSumXX
+        Dim lrSxSx As Double = 0.0
+        lrSxSx = lrSumX * lrSumX
+        lrDenominator = lrDenominator - lrSxSx
+        Dim lrSlope As Double = 0.0
+        lrSlope = lrNumerator / lrDenominator
+        Dim lrSlopeSumX As Double = 0.0
+        lrSlopeSumX = lrSlope * lrSumX
+        Dim lrInterceptNum As Double = 0.0
+        lrInterceptNum = lrSumY - lrSlopeSumX
+        Dim lrIntercept As Double = 0.0
+        lrIntercept = lrInterceptNum / lrCnt
+        PokeDoubleAt(outAddr, 0, lrIntercept)
+        Return lrSlope
+    End Function
+End Module

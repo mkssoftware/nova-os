@@ -1,0 +1,283 @@
+' hello_float_inspection2.nova - Beweisprogramm fuer FloatInspection2.nlf
+' (Baustein 26), TEIL A: IsInteger/AlmostEqual/FusedMultiplyAdd/ScaleB/
+' ILogB. NextUp/NextDown stehen in hello_float_inspection3.nova - reiner
+' Technik-Split, EIN kombiniertes Testprogramm haette das NovaLang
+' v0.3-Limit von 64 Integer-Variablen PRO MODUL ueberschritten (NextUp/
+' NextDown allein brauchen zusammen ~26). Dupliziert die Functions lokal
+' (wie alle bisherigen hello_*-Beweisprogramme), da NovaOS Boot-
+' Selbsttests noch KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig gegen Python verifiziert: ScaleB(3,4)=48.0,
+' ScaleB(1,-2000) unterlaeuft zu 0.0, ILogB(0.5)=-1.
+Module HelloFloatInspection2
+    Function Main() As Int32
+        Dim ok As Integer = 1
+        Dim r As Integer = 0
+
+        r = IsInteger(5.0)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: IsInteger(5.0) wrong")
+        End If
+        r = IsInteger(5.5)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: IsInteger(5.5) wrong")
+        End If
+        Dim negThree As Double = -3.0
+        r = IsInteger(negThree)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: IsInteger(-3.0) wrong")
+        End If
+
+        r = AlmostEqual(1.0, 1.0001, 0.001)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: AlmostEqual close wrong")
+        End If
+        r = AlmostEqual(1.0, 2.0, 0.001)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: AlmostEqual far wrong")
+        End If
+
+        Dim fmaResult As Double = 0.0
+        fmaResult = FusedMultiplyAdd(2.0, 3.0, 1.0)
+        Dim fmaInt As Integer = 0
+        fmaInt = ToInt(fmaResult)
+        If fmaInt <> 7 Then
+            ok = 0
+            Console.WriteLine("DIAG: FusedMultiplyAdd wrong")
+        End If
+
+        Dim sb1 As Double = 0.0
+        sb1 = ScaleB(3.0, 4)
+        Dim sb1Int As Integer = 0
+        sb1Int = ToInt(sb1)
+        If sb1Int <> 48 Then
+            ok = 0
+            Console.WriteLine("DIAG: ScaleB(3,4) wrong")
+        End If
+
+        Dim negTwoThousand As Integer = 0
+        negTwoThousand = 0 - 2000
+        Dim sb2 As Double = 0.0
+        sb2 = ScaleB(1.0, negTwoThousand)
+        Dim sb2IsZero As Integer = 0
+        sb2IsZero = IsZeroD(sb2)
+        If sb2IsZero <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: ScaleB underflow wrong")
+        End If
+
+        Dim il1 As Integer = 0
+        il1 = ILogB(1.0)
+        If il1 <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: ILogB(1.0) wrong")
+        End If
+        Dim il2 As Integer = 0
+        il2 = ILogB(0.5)
+        Dim negOne As Integer = 0
+        negOne = 0 - 1
+        If il2 <> negOne Then
+            ok = 0
+            Console.WriteLine("DIAG: ILogB(0.5) wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("float inspection part2a is correct")
+        Else
+            Console.WriteLine("float inspection part2a is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function FiDecompose2(x As Double, outAddr As Integer) As Int32
+        Dim fd2Buf As Buffer(16)
+        Dim fd2Addr As Integer = 0
+        fd2Addr = AddressOf(fd2Buf)
+        PokeDouble(fd2Buf, 0, x)
+        Dim fd2Lo As Integer = 0
+        fd2Lo = PeekInt(fd2Buf, 0)
+        Dim fd2Hi As Integer = 0
+        fd2Hi = PeekInt(fd2Buf, 4)
+
+        Dim fd2HiLow31 As Integer = 0
+        Dim fd2Sign As Integer = 0
+        Dim fd2MinInt As Integer = 0
+        fd2MinInt = 0 - 2147483647
+        fd2MinInt = fd2MinInt - 1
+        If fd2Hi < 0 Then
+            fd2Sign = 1
+            fd2HiLow31 = fd2Hi + fd2MinInt
+        Else
+            fd2Sign = 0
+            fd2HiLow31 = fd2Hi
+        End If
+
+        Dim fd2Exponent As Integer = 0
+        fd2Exponent = fd2HiLow31 / 1048576
+        Dim fd2MantHigh As Integer = 0
+        fd2MantHigh = fd2HiLow31 % 1048576
+
+        Dim fd2MantNZ As Integer = 0
+        If fd2MantHigh <> 0 Then
+            fd2MantNZ = 1
+        Else
+            If fd2Lo <> 0 Then
+                fd2MantNZ = 1
+            Else
+                fd2MantNZ = 0
+            End If
+        End If
+
+        PokeIntAt(outAddr, 0, fd2Sign)
+        PokeIntAt(outAddr, 4, fd2Exponent)
+        PokeIntAt(outAddr, 8, fd2MantNZ)
+        Return 0
+    End Function
+
+    Function IsZeroD(x As Double) As Int32
+        Dim izOutBuf As Buffer(12)
+        Dim izOutAddr As Integer = 0
+        izOutAddr = AddressOf(izOutBuf)
+        Dim izDecomp As Integer = 0
+        izDecomp = FiDecompose2(x, izOutAddr)
+        Dim izExp As Integer = 0
+        izExp = PeekIntAt(izOutAddr, 4)
+        Dim izMantNZ As Integer = 0
+        izMantNZ = PeekIntAt(izOutAddr, 8)
+        If izExp = 0 Then
+            If izMantNZ = 0 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+
+    Function FiFloorInt2(x As Double) As Int32
+        Dim fl2IntVal As Integer = 0
+        fl2IntVal = ToInt(x)
+        Dim fl2TruncD As Double = 0.0
+        fl2TruncD = ToDouble(fl2IntVal)
+        Dim fl2Frac As Double = 0.0
+        fl2Frac = x - fl2TruncD
+        Dim fl2FracScaled As Double = 0.0
+        fl2FracScaled = fl2Frac * 1000000000.0
+        Dim fl2FracInt As Integer = 0
+        fl2FracInt = ToInt(fl2FracScaled)
+        If fl2FracInt < 0 Then
+            Return fl2IntVal - 1
+        End If
+        Return fl2IntVal
+    End Function
+
+    Function FiIsGE2(a As Double, b As Double) As Int32
+        Dim ge2Diff As Double = 0.0
+        ge2Diff = a - b
+        Dim ge2Floor As Integer = 0
+        ge2Floor = FiFloorInt2(ge2Diff)
+        If ge2Floor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    Function IsInteger(x As Double) As Int32
+        Dim ii2Trunc As Integer = 0
+        ii2Trunc = ToInt(x)
+        Dim ii2Back As Double = 0.0
+        ii2Back = ToDouble(ii2Trunc)
+        Dim ii2Frac As Double = 0.0
+        ii2Frac = x - ii2Back
+        Dim ii2FracScaled As Double = 0.0
+        ii2FracScaled = ii2Frac * 1000000000.0
+        Dim ii2FracInt As Integer = 0
+        ii2FracInt = ToInt(ii2FracScaled)
+        If ii2FracInt = 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    Function AlmostEqual(a As Double, b As Double, epsilon As Double) As Int32
+        Dim ae2Diff As Double = 0.0
+        ae2Diff = a - b
+        Dim ae2GE As Integer = 0
+        ae2GE = FiIsGE2(ae2Diff, 0.0)
+        Dim ae2Abs As Double = 0.0
+        If ae2GE = 1 Then
+            ae2Abs = ae2Diff
+        Else
+            ae2Abs = -ae2Diff
+        End If
+        Dim ae2Result As Integer = 0
+        ae2Result = FiIsGE2(epsilon, ae2Abs)
+        Return ae2Result
+    End Function
+
+    Function FusedMultiplyAdd(a As Double, b As Double, c As Double) As Double
+        Dim fm2Prod As Double = 0.0
+        fm2Prod = a * b
+        Dim fm2Result As Double = 0.0
+        fm2Result = fm2Prod + c
+        Return fm2Result
+    End Function
+
+    Function ScaleB(x As Double, n As Integer) As Double
+        Dim sb2Remaining As Integer = 0
+        sb2Remaining = n
+        Dim sb2Cap As Integer = 2200
+        Dim sb2NegCap As Integer = 0
+        sb2NegCap = 0 - 2200
+        If sb2Remaining > sb2Cap Then
+            sb2Remaining = sb2Cap
+        End If
+        If sb2Remaining < sb2NegCap Then
+            sb2Remaining = sb2NegCap
+        End If
+        Dim sb2Result As Double = 0.0
+        sb2Result = x
+        While sb2Remaining > 0
+            sb2Result = sb2Result * 2.0
+            sb2Remaining = sb2Remaining - 1
+        End While
+        Dim sb2NegRemaining As Integer = 0
+        sb2NegRemaining = 0 - sb2Remaining
+        While sb2NegRemaining > 0
+            sb2Result = sb2Result * 0.5
+            sb2NegRemaining = sb2NegRemaining - 1
+        End While
+        Return sb2Result
+    End Function
+
+    Function ILogB(x As Double) As Int32
+        Dim il2OutBuf As Buffer(12)
+        Dim il2OutAddr As Integer = 0
+        il2OutAddr = AddressOf(il2OutBuf)
+        Dim il2Decomp As Integer = 0
+        il2Decomp = FiDecompose2(x, il2OutAddr)
+        Dim il2Exp As Integer = 0
+        il2Exp = PeekIntAt(il2OutAddr, 4)
+        Dim il2MantNZ As Integer = 0
+        il2MantNZ = PeekIntAt(il2OutAddr, 8)
+
+        If il2Exp = 2047 Then
+            Dim il2MaxSentinel As Integer = 2147483647
+            Return il2MaxSentinel
+        End If
+        If il2Exp = 0 Then
+            If il2MantNZ = 0 Then
+                Dim il2ZeroSentinel As Integer = 0
+                il2ZeroSentinel = 0 - 2147483647
+                Return il2ZeroSentinel
+            End If
+        End If
+        Dim il2Result As Integer = 0
+        il2Result = il2Exp - 1023
+        Return il2Result
+    End Function
+End Module

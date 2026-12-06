@@ -1,0 +1,286 @@
+' hello_geometry_extra.nova - Beweisprogramm fuer GeometryExtra.nlf
+' (Baustein 28): PointInPolygon/LineIntersection. Dupliziert die
+' Functions lokal (wie alle bisherigen hello_*-Beweisprogramme), da
+' NovaOS Boot-Selbsttests noch KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig verifiziert: Quadrat (0,0)-(4,0)-(4,4)-(0,4): (2,2) innen,
+' (5,5) und (-1,2) aussen; Dreieck (0,0)-(4,0)-(0,4): (1,1) innen, (3,3)
+' aussen. Diagonalenschnittpunkt von (0,0)-(4,4) und (0,4)-(4,0) = (2,2);
+' paralleles Geradenpaar (0,0)-(4,0) und (0,1)-(4,1) liefert 0.
+Module HelloGeometryExtra
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim square As Buffer(64)
+        Dim squareAddr As Integer = 0
+        squareAddr = AddressOf(square)
+        PokeDoubleAt(squareAddr, 0, 0.0)
+        PokeDoubleAt(squareAddr, 8, 0.0)
+        PokeDoubleAt(squareAddr, 16, 4.0)
+        PokeDoubleAt(squareAddr, 24, 0.0)
+        PokeDoubleAt(squareAddr, 32, 4.0)
+        PokeDoubleAt(squareAddr, 40, 4.0)
+        PokeDoubleAt(squareAddr, 48, 0.0)
+        PokeDoubleAt(squareAddr, 56, 4.0)
+
+        Dim r As Integer = 0
+        r = PointInPolygon(squareAddr, 4, 2.0, 2.0)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInPolygon square inside wrong")
+        End If
+        r = PointInPolygon(squareAddr, 4, 5.0, 5.0)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInPolygon square outside1 wrong")
+        End If
+        Dim negOneD As Double = -1.0
+        r = PointInPolygon(squareAddr, 4, negOneD, 2.0)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInPolygon square outside2 wrong")
+        End If
+
+        Dim tri As Buffer(48)
+        Dim triAddr As Integer = 0
+        triAddr = AddressOf(tri)
+        PokeDoubleAt(triAddr, 0, 0.0)
+        PokeDoubleAt(triAddr, 8, 0.0)
+        PokeDoubleAt(triAddr, 16, 4.0)
+        PokeDoubleAt(triAddr, 24, 0.0)
+        PokeDoubleAt(triAddr, 32, 0.0)
+        PokeDoubleAt(triAddr, 40, 4.0)
+
+        r = PointInPolygon(triAddr, 3, 1.0, 1.0)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInPolygon tri inside wrong")
+        End If
+        r = PointInPolygon(triAddr, 3, 3.0, 3.0)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInPolygon tri outside wrong")
+        End If
+
+        Dim lineA As Buffer(32)
+        Dim lineAAddr As Integer = 0
+        lineAAddr = AddressOf(lineA)
+        PokeDoubleAt(lineAAddr, 0, 0.0)
+        PokeDoubleAt(lineAAddr, 8, 0.0)
+        PokeDoubleAt(lineAAddr, 16, 4.0)
+        PokeDoubleAt(lineAAddr, 24, 4.0)
+
+        Dim lineB As Buffer(32)
+        Dim lineBAddr As Integer = 0
+        lineBAddr = AddressOf(lineB)
+        PokeDoubleAt(lineBAddr, 0, 0.0)
+        PokeDoubleAt(lineBAddr, 8, 4.0)
+        PokeDoubleAt(lineBAddr, 16, 4.0)
+        PokeDoubleAt(lineBAddr, 24, 0.0)
+
+        Dim outPt As Buffer(16)
+        Dim outPtAddr As Integer = 0
+        outPtAddr = AddressOf(outPt)
+        r = LineIntersection(lineAAddr, lineBAddr, outPtAddr)
+        If r <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: LineIntersection success flag wrong")
+        End If
+        Dim ix As Double = 0.0
+        ix = PeekDoubleAt(outPtAddr, 0)
+        Dim iy As Double = 0.0
+        iy = PeekDoubleAt(outPtAddr, 8)
+        Dim ixInt As Integer = 0
+        ixInt = ToInt(ix * 1000.0)
+        Dim iyInt As Integer = 0
+        iyInt = ToInt(iy * 1000.0)
+        If ixInt <> 2000 Then
+            ok = 0
+            Console.WriteLine("DIAG: LineIntersection x wrong")
+        End If
+        If iyInt <> 2000 Then
+            ok = 0
+            Console.WriteLine("DIAG: LineIntersection y wrong")
+        End If
+
+        Dim lineC As Buffer(32)
+        Dim lineCAddr As Integer = 0
+        lineCAddr = AddressOf(lineC)
+        PokeDoubleAt(lineCAddr, 0, 0.0)
+        PokeDoubleAt(lineCAddr, 8, 0.0)
+        PokeDoubleAt(lineCAddr, 16, 4.0)
+        PokeDoubleAt(lineCAddr, 24, 0.0)
+
+        Dim lineD As Buffer(32)
+        Dim lineDAddr As Integer = 0
+        lineDAddr = AddressOf(lineD)
+        PokeDoubleAt(lineDAddr, 0, 0.0)
+        PokeDoubleAt(lineDAddr, 8, 1.0)
+        PokeDoubleAt(lineDAddr, 16, 4.0)
+        PokeDoubleAt(lineDAddr, 24, 1.0)
+
+        r = LineIntersection(lineCAddr, lineDAddr, outPtAddr)
+        If r <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: LineIntersection parallel flag wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("geometry extra is correct")
+        Else
+            Console.WriteLine("geometry extra is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function GeFloorInt(x As Double) As Int32
+        Dim gfi2IntVal As Integer = 0
+        gfi2IntVal = ToInt(x)
+        Dim gfi2TruncD As Double = 0.0
+        gfi2TruncD = ToDouble(gfi2IntVal)
+        Dim gfi2Frac As Double = 0.0
+        gfi2Frac = x - gfi2TruncD
+        Dim gfi2FracScaled As Double = 0.0
+        gfi2FracScaled = gfi2Frac * 1000000000.0
+        Dim gfi2FracInt As Integer = 0
+        gfi2FracInt = ToInt(gfi2FracScaled)
+        If gfi2FracInt < 0 Then
+            Return gfi2IntVal - 1
+        End If
+        Return gfi2IntVal
+    End Function
+
+    Function GeIsGE(a As Double, b As Double) As Int32
+        Dim gig2Diff As Double = 0.0
+        gig2Diff = a - b
+        Dim gig2Floor As Integer = 0
+        gig2Floor = GeFloorInt(gig2Diff)
+        If gig2Floor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    Function PointInPolygon(polyAddr As Integer, count As Integer, px As Double, py As Double) As Int32
+        Dim ppInside As Integer = 0
+        Dim ppJ As Integer = 0
+        ppJ = count - 1
+        Dim ppI As Integer = 0
+        While ppI < count
+            Dim ppXi As Double = 0.0
+            ppXi = PeekDoubleAt(polyAddr, ppI * 16)
+            Dim ppYi As Double = 0.0
+            ppYi = PeekDoubleAt(polyAddr, ppI * 16 + 8)
+            Dim ppXj As Double = 0.0
+            ppXj = PeekDoubleAt(polyAddr, ppJ * 16)
+            Dim ppYj As Double = 0.0
+            ppYj = PeekDoubleAt(polyAddr, ppJ * 16 + 8)
+
+            Dim ppGEi As Integer = 0
+            ppGEi = GeIsGE(py, ppYi)
+            Dim ppFlagI As Integer = 0
+            ppFlagI = 1 - ppGEi
+            Dim ppGEj As Integer = 0
+            ppGEj = GeIsGE(py, ppYj)
+            Dim ppFlagJ As Integer = 0
+            ppFlagJ = 1 - ppGEj
+
+            If ppFlagI <> ppFlagJ Then
+                Dim ppDiffX As Double = 0.0
+                ppDiffX = ppXj - ppXi
+                Dim ppDiffY As Double = 0.0
+                ppDiffY = py - ppYi
+                Dim ppProd As Double = 0.0
+                ppProd = ppDiffX * ppDiffY
+                Dim ppDenomY As Double = 0.0
+                ppDenomY = ppYj - ppYi
+                Dim ppQuot As Double = 0.0
+                ppQuot = ppProd / ppDenomY
+                Dim ppXint As Double = 0.0
+                ppXint = ppQuot + ppXi
+
+                Dim ppGEx As Integer = 0
+                ppGEx = GeIsGE(px, ppXint)
+                Dim ppLess As Integer = 0
+                ppLess = 1 - ppGEx
+                If ppLess = 1 Then
+                    ppInside = 1 - ppInside
+                End If
+            End If
+
+            ppJ = ppI
+            ppI = ppI + 1
+        End While
+        Return ppInside
+    End Function
+
+    Function LineIntersection(lineAAddr As Integer, lineBAddr As Integer, outAddr As Integer) As Int32
+        Dim liAx As Double = 0.0
+        liAx = PeekDoubleAt(lineAAddr, 0)
+        Dim liAy As Double = 0.0
+        liAy = PeekDoubleAt(lineAAddr, 8)
+        Dim liBx As Double = 0.0
+        liBx = PeekDoubleAt(lineAAddr, 16)
+        Dim liBy As Double = 0.0
+        liBy = PeekDoubleAt(lineAAddr, 24)
+        Dim liCx As Double = 0.0
+        liCx = PeekDoubleAt(lineBAddr, 0)
+        Dim liCy As Double = 0.0
+        liCy = PeekDoubleAt(lineBAddr, 8)
+        Dim liDx As Double = 0.0
+        liDx = PeekDoubleAt(lineBAddr, 16)
+        Dim liDy As Double = 0.0
+        liDy = PeekDoubleAt(lineBAddr, 24)
+
+        Dim liBAx As Double = 0.0
+        liBAx = liBx - liAx
+        Dim liDCy As Double = 0.0
+        liDCy = liDy - liCy
+        Dim liBAy As Double = 0.0
+        liBAy = liBy - liAy
+        Dim liDCx As Double = 0.0
+        liDCx = liDx - liCx
+
+        Dim liTerm1 As Double = 0.0
+        liTerm1 = liBAx * liDCy
+        Dim liTerm2 As Double = 0.0
+        liTerm2 = liBAy * liDCx
+        Dim liDenom As Double = 0.0
+        liDenom = liTerm1 - liTerm2
+
+        Dim liGE1 As Integer = 0
+        liGE1 = GeIsGE(liDenom, 0.0)
+        Dim liGE2 As Integer = 0
+        liGE2 = GeIsGE(0.0, liDenom)
+        Dim liIsZero As Integer = 0
+        liIsZero = liGE1 * liGE2
+        If liIsZero = 1 Then
+            Return 0
+        End If
+
+        Dim liCAx As Double = 0.0
+        liCAx = liCx - liAx
+        Dim liCAy As Double = 0.0
+        liCAy = liCy - liAy
+        Dim liT1 As Double = 0.0
+        liT1 = liCAx * liDCy
+        Dim liT2 As Double = 0.0
+        liT2 = liCAy * liDCx
+        Dim liNumer As Double = 0.0
+        liNumer = liT1 - liT2
+        Dim liT As Double = 0.0
+        liT = liNumer / liDenom
+
+        Dim liIx As Double = 0.0
+        liIx = liT * liBAx
+        liIx = liIx + liAx
+        Dim liIy As Double = 0.0
+        liIy = liT * liBAy
+        liIy = liIy + liAy
+
+        PokeDoubleAt(outAddr, 0, liIx)
+        PokeDoubleAt(outAddr, 8, liIy)
+        Return 1
+    End Function
+End Module

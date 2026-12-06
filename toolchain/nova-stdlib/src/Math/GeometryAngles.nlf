@@ -1,0 +1,378 @@
+' GeometryAngles.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Geometrie" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 13 "Nova.Math.Geometry") - FORTSETZUNG von
+' Geometry.nlf in einer EIGENEN Datei, NICHT weil AngleBetween logisch
+' zu einer anderen Funktionsgruppe gehoert, sondern weil Geometry.nlf
+' bereits GENAU am NovaLang v0.9-Limit von 16 Functions pro Module liegt
+' (siehe dort) und AngleBetween zusaetzlich eine komplette Atan/Atan2-
+' Kette braucht (Acos ueber die Identitaet Acos(x)=Atan2(Sqrt(1-x^2),x),
+' siehe Dateikopf-Kommentar unten) - das waere in Geometry.nlf selbst
+' nicht mehr unterzubringen gewesen. Reiner Technik-Split, kein
+' Kategorie-Split.
+'
+' Baustein 22 (2026-12-05): AngleBetween(ax,ay,bx,by) - Winkel zwischen
+' zwei 2D-Vektoren (als rohe x/y-Komponenten uebergeben, siehe Dateikopf
+' von Geometry.nlf zur Vector2/3/4-Begruendung): per Skalarprodukt-
+' Formel cos(theta) = (a.b)/(|a|*|b|), dann theta = Acos(cos(theta)).
+' Acos NICHT ueber Asin (wie in Trigonometry.nlf), sondern direkt ueber
+' die Identitaet Acos(x) = Atan2(Sqrt(1-x^2), x) - vermeidet eine eigene
+' Asin-Function UND liefert dasselbe Ergebnis (Sqrt(1-x^2) >= 0 ist
+' bereits der Atan2-y-Parameter, Atan2 mit y>=0 liegt immer in [0,Pi] -
+' exakt der Acos-Wertebereich). cos(theta) wird VOR der Wurzel auf
+' [-1,1] geklemmt (Gleitkomma-Rundungsfehler koennten sonst leicht
+' ueber 1.0 geraten und Sqrt(negativ) erzeugen) - per derselben lokal
+' duplizierten FloorInt/IsGE-Technik aus Comparison.nlf wie ueberall in
+' dieser Bibliothek (kein Cross-Modul-Import). GaAtan/GaAtan2 sind
+' LOKALE Kopien von Trigonometry.nlf's Atan/Atan2 (siehe dort fuer die
+' volle Newton-Verfahren-Begruendung inkl. der |x|>1-Bereichsreduktion -
+' identischer Algorithmus, nur mit "Ga"-Praefix statt "at"/"a2", um
+' Namenskollisionen in dieser eigenstaendigen Datei zu vermeiden).
+' Host-seitig gegen Python (math.acos auf dem geklemmten Skalarprodukt-
+' Quotienten) geprueft: relativer Fehler im Bereich der IEEE-754-
+' Maschinengenauigkeit (~1e-15..1e-16).
+'
+' Installiert unter /System/libary/standart/Math/GeometryAngles.nlm.
+Module GeometryAngles
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' GaFloorInt(x): lokal duplizierter echter Ganzzahl-Floor von x
+    ' (siehe Comparison.nova's FloorInt/Dateikopf-Kommentar).
+    Function GaFloorInt(x As Double) As Int32
+        Dim gfiIntVal As Integer = 0
+        gfiIntVal = ToInt(x)
+        Dim gfiTruncD As Double = 0.0
+        gfiTruncD = ToDouble(gfiIntVal)
+        Dim gfiFrac As Double = 0.0
+        gfiFrac = x - gfiTruncD
+        Dim gfiFracScaled As Double = 0.0
+        gfiFracScaled = gfiFrac * 1000000000.0
+        Dim gfiFracInt As Integer = 0
+        gfiFracInt = ToInt(gfiFracScaled)
+        If gfiFracInt < 0 Then
+            Return gfiIntVal - 1
+        End If
+        Return gfiIntVal
+    End Function
+
+    ' GaIsGE(a, b): lokal duplizierte IsGE-Technik aus Comparison.nova.
+    Function GaIsGE(a As Double, b As Double) As Int32
+        Dim gigDiff As Double = 0.0
+        gigDiff = a - b
+        Dim gigFloor As Integer = 0
+        gigFloor = GaFloorInt(gigDiff)
+        If gigFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' WrapToPi/SinCore/CosCore/Sin/Cos: lokale Kopien aus Trigonometry.nlf
+    ' (siehe dort) - von GaAtan ueber Sin()/Cos() gebraucht, da auch
+    ' diese Datei KEINEN Cross-Modul-Import verwendet.
+    Function WrapToPi(x As Double) As Double
+        Dim wTwoPi As Double = 6.283185307179586
+        Dim wQuotient As Double = 0.0
+        wQuotient = x / wTwoPi
+        Dim wShifted As Double = 0.0
+        wShifted = wQuotient + 0.5
+        Dim wIntVal As Integer = 0
+        wIntVal = ToInt(wShifted)
+        Dim wTruncD As Double = 0.0
+        wTruncD = ToDouble(wIntVal)
+        Dim wFrac As Double = 0.0
+        wFrac = wShifted - wTruncD
+        Dim wFracScaled As Double = 0.0
+        wFracScaled = wFrac * 1000000000.0
+        Dim wFracInt As Integer = 0
+        wFracInt = ToInt(wFracScaled)
+        Dim wN As Double = 0.0
+        wN = wTruncD
+        If wFracInt < 0 Then
+            wN = wTruncD - 1.0
+        End If
+        Dim wNTimesTwoPi As Double = 0.0
+        wNTimesTwoPi = wN * wTwoPi
+        Dim wResult As Double = 0.0
+        wResult = x - wNTimesTwoPi
+        Return wResult
+    End Function
+
+    Function SinCore(x As Double) As Double
+        Dim sinX2 As Double = 0.0
+        sinX2 = x * x
+        Dim sinX3 As Double = 0.0
+        sinX3 = sinX2 * x
+        Dim sinX5 As Double = 0.0
+        sinX5 = sinX3 * sinX2
+        Dim sinX7 As Double = 0.0
+        sinX7 = sinX5 * sinX2
+        Dim sinX9 As Double = 0.0
+        sinX9 = sinX7 * sinX2
+        Dim sinX11 As Double = 0.0
+        sinX11 = sinX9 * sinX2
+        Dim sinX13 As Double = 0.0
+        sinX13 = sinX11 * sinX2
+        Dim sinX15 As Double = 0.0
+        sinX15 = sinX13 * sinX2
+        Dim sinTerm3 As Double = 0.0
+        sinTerm3 = sinX3 / 6.0
+        Dim sinTerm5 As Double = 0.0
+        sinTerm5 = sinX5 / 120.0
+        Dim sinTerm7 As Double = 0.0
+        sinTerm7 = sinX7 / 5040.0
+        Dim sinTerm9 As Double = 0.0
+        sinTerm9 = sinX9 / 362880.0
+        Dim sinTerm11 As Double = 0.0
+        sinTerm11 = sinX11 / 39916800.0
+        Dim sinTerm13 As Double = 0.0
+        sinTerm13 = sinX13 / 6227020800.0
+        Dim sinTerm15 As Double = 0.0
+        sinTerm15 = sinX15 / 1307674368000.0
+        Dim sinResult As Double = 0.0
+        sinResult = x
+        sinResult = sinResult - sinTerm3
+        sinResult = sinResult + sinTerm5
+        sinResult = sinResult - sinTerm7
+        sinResult = sinResult + sinTerm9
+        sinResult = sinResult - sinTerm11
+        sinResult = sinResult + sinTerm13
+        sinResult = sinResult - sinTerm15
+        Return sinResult
+    End Function
+
+    Function CosCore(x As Double) As Double
+        Dim cosX2 As Double = 0.0
+        cosX2 = x * x
+        Dim cosX4 As Double = 0.0
+        cosX4 = cosX2 * cosX2
+        Dim cosX6 As Double = 0.0
+        cosX6 = cosX4 * cosX2
+        Dim cosX8 As Double = 0.0
+        cosX8 = cosX6 * cosX2
+        Dim cosX10 As Double = 0.0
+        cosX10 = cosX8 * cosX2
+        Dim cosX12 As Double = 0.0
+        cosX12 = cosX10 * cosX2
+        Dim cosX14 As Double = 0.0
+        cosX14 = cosX12 * cosX2
+        Dim cosTerm2 As Double = 0.0
+        cosTerm2 = cosX2 / 2.0
+        Dim cosTerm4 As Double = 0.0
+        cosTerm4 = cosX4 / 24.0
+        Dim cosTerm6 As Double = 0.0
+        cosTerm6 = cosX6 / 720.0
+        Dim cosTerm8 As Double = 0.0
+        cosTerm8 = cosX8 / 40320.0
+        Dim cosTerm10 As Double = 0.0
+        cosTerm10 = cosX10 / 3628800.0
+        Dim cosTerm12 As Double = 0.0
+        cosTerm12 = cosX12 / 479001600.0
+        Dim cosTerm14 As Double = 0.0
+        cosTerm14 = cosX14 / 87178291200.0
+        Dim cosResult As Double = 1.0
+        cosResult = cosResult - cosTerm2
+        cosResult = cosResult + cosTerm4
+        cosResult = cosResult - cosTerm6
+        cosResult = cosResult + cosTerm8
+        cosResult = cosResult - cosTerm10
+        cosResult = cosResult + cosTerm12
+        cosResult = cosResult - cosTerm14
+        Return cosResult
+    End Function
+
+    Function Sin(x As Double) As Double
+        Dim sinWrapped As Double = 0.0
+        sinWrapped = WrapToPi(x)
+        Dim sinFinal As Double = 0.0
+        sinFinal = SinCore(sinWrapped)
+        Return sinFinal
+    End Function
+
+    Function Cos(x As Double) As Double
+        Dim cosWrapped As Double = 0.0
+        cosWrapped = WrapToPi(x)
+        Dim cosFinal As Double = 0.0
+        cosFinal = CosCore(cosWrapped)
+        Return cosFinal
+    End Function
+
+    ' GaAtan(x): lokale Kopie von Trigonometry.Atan (Newton-Verfahren +
+    ' |x|>1-Reduktion, siehe Dateikopf-Kommentar dieser Datei und der
+    ' volle Beweis in Trigonometry.nlf).
+    Function GaAtan(x As Double) As Double
+        Dim gatX2 As Double = 0.0
+        gatX2 = x * x
+        Dim gatAbsX As Double = 0.0
+        gatAbsX = Sqrt(gatX2)
+        Dim gatLe1 As Integer = 0
+        gatLe1 = GaIsGE(1.0, gatAbsX)
+        Dim gatWorkingX As Double = 0.0
+        Dim gatReduction As Integer = 0
+        gatReduction = 0
+        If gatLe1 = 1 Then
+            gatWorkingX = x
+        Else
+            gatWorkingX = 1.0 / x
+            gatReduction = 1
+        End If
+        Dim gatWx2 As Double = 0.0
+        gatWx2 = gatWorkingX * gatWorkingX
+        Dim gatOnePlus As Double = 0.0
+        gatOnePlus = 1.0 + gatWx2
+        Dim gatSqrtOnePlus As Double = 0.0
+        gatSqrtOnePlus = Sqrt(gatOnePlus)
+        Dim gatY As Double = 0.0
+        gatY = gatWorkingX / gatSqrtOnePlus
+        Dim gatI As Integer = 0
+        gatI = 0
+        While gatI < 12
+            Dim gatS As Double = 0.0
+            gatS = Sin(gatY)
+            Dim gatC As Double = 0.0
+            gatC = Cos(gatY)
+            Dim gatT As Double = 0.0
+            gatT = gatS / gatC
+            Dim gatTMinusWx As Double = 0.0
+            gatTMinusWx = gatT - gatWorkingX
+            Dim gatT2 As Double = 0.0
+            gatT2 = gatT * gatT
+            Dim gatDenom As Double = 0.0
+            gatDenom = 1.0 + gatT2
+            Dim gatStep As Double = 0.0
+            gatStep = gatTMinusWx / gatDenom
+            gatY = gatY - gatStep
+            gatI = gatI + 1
+        End While
+        If gatReduction = 0 Then
+            Return gatY
+        End If
+        Dim gatHalfPi As Double = 0.0
+        gatHalfPi = 1.5707963267948966
+        Dim gatXGE0 As Integer = 0
+        gatXGE0 = GaIsGE(x, 0.0)
+        If gatXGE0 = 1 Then
+            Dim gatResultPos As Double = 0.0
+            gatResultPos = gatHalfPi - gatY
+            Return gatResultPos
+        End If
+        Dim gatNegHalfPi As Double = 0.0
+        gatNegHalfPi = 0.0 - gatHalfPi
+        Dim gatResultNeg As Double = 0.0
+        gatResultNeg = gatNegHalfPi - gatY
+        Return gatResultNeg
+    End Function
+
+    ' GaAtan2(y, x): lokale Kopie von Trigonometry.Atan2 (siehe dort).
+    Function GaAtan2(y As Double, x As Double) As Double
+        Dim gaZero As Double = 0.0
+        gaZero = 0.0
+        Dim gaXGE As Integer = 0
+        gaXGE = GaIsGE(x, gaZero)
+        Dim gaXLE As Integer = 0
+        gaXLE = GaIsGE(gaZero, x)
+        Dim gaXIsZero As Integer = 0
+        gaXIsZero = gaXGE * gaXLE
+        Dim gaHalfPi As Double = 0.0
+        gaHalfPi = 1.5707963267948966
+        If gaXIsZero = 1 Then
+            Dim gaYGE As Integer = 0
+            gaYGE = GaIsGE(y, gaZero)
+            Dim gaYLE As Integer = 0
+            gaYLE = GaIsGE(gaZero, y)
+            Dim gaYIsZero As Integer = 0
+            gaYIsZero = gaYGE * gaYLE
+            If gaYIsZero = 1 Then
+                Return gaZero
+            End If
+            If gaYGE = 1 Then
+                Return gaHalfPi
+            End If
+            Dim gaNegHalfPi As Double = 0.0
+            gaNegHalfPi = gaZero - gaHalfPi
+            Return gaNegHalfPi
+        End If
+        Dim gaRatio As Double = 0.0
+        gaRatio = y / x
+        Dim gaAtan As Double = 0.0
+        gaAtan = GaAtan(gaRatio)
+        If gaXGE = 1 Then
+            Return gaAtan
+        End If
+        Dim gaYGE2 As Integer = 0
+        gaYGE2 = GaIsGE(y, gaZero)
+        Dim gaPiVal As Double = 0.0
+        gaPiVal = 3.14159265358979323846
+        If gaYGE2 = 1 Then
+            Dim gaResPos As Double = 0.0
+            gaResPos = gaAtan + gaPiVal
+            Return gaResPos
+        End If
+        Dim gaResNeg As Double = 0.0
+        gaResNeg = gaAtan - gaPiVal
+        Return gaResNeg
+    End Function
+
+    ' AngleBetween(ax, ay, bx, by): Winkel zwischen den 2D-Vektoren
+    ' (ax,ay) und (bx,by) in Radiant, Ergebnis in [0, Pi] (siehe
+    ' Dateikopf-Kommentar).
+    Function AngleBetween(ax As Double, ay As Double, bx As Double, by As Double) As Double
+        Dim abDot As Double = 0.0
+        Dim abDotX As Double = 0.0
+        abDotX = ax * bx
+        Dim abDotY As Double = 0.0
+        abDotY = ay * by
+        abDot = abDotX + abDotY
+
+        Dim abMagASq As Double = 0.0
+        Dim abAxSq As Double = 0.0
+        abAxSq = ax * ax
+        Dim abAySq As Double = 0.0
+        abAySq = ay * ay
+        abMagASq = abAxSq + abAySq
+        Dim abMagA As Double = 0.0
+        abMagA = Sqrt(abMagASq)
+
+        Dim abMagBSq As Double = 0.0
+        Dim abBxSq As Double = 0.0
+        abBxSq = bx * bx
+        Dim abBySq As Double = 0.0
+        abBySq = by * by
+        abMagBSq = abBxSq + abBySq
+        Dim abMagB As Double = 0.0
+        abMagB = Sqrt(abMagBSq)
+
+        Dim abMagProd As Double = 0.0
+        abMagProd = abMagA * abMagB
+        Dim abCosTheta As Double = 0.0
+        abCosTheta = abDot / abMagProd
+
+        ' Auf [-1,1] klemmen (Rundungsfehler koennten knapp darueber
+        ' liegen und Sqrt(negativ) erzeugen).
+        Dim abGE1 As Integer = 0
+        abGE1 = GaIsGE(abCosTheta, 1.0)
+        If abGE1 = 1 Then
+            abCosTheta = 1.0
+        End If
+        Dim abNegOne As Double = 0.0
+        abNegOne = 0.0 - 1.0
+        Dim abLEm1 As Integer = 0
+        abLEm1 = GaIsGE(abNegOne, abCosTheta)
+        If abLEm1 = 1 Then
+            abCosTheta = abNegOne
+        End If
+
+        Dim abCosSq As Double = 0.0
+        abCosSq = abCosTheta * abCosTheta
+        Dim abOneMinusCosSq As Double = 0.0
+        abOneMinusCosSq = 1.0 - abCosSq
+        Dim abSinTheta As Double = 0.0
+        abSinTheta = Sqrt(abOneMinusCosSq)
+
+        Dim abResult As Double = 0.0
+        abResult = GaAtan2(abSinTheta, abCosTheta)
+        Return abResult
+    End Function
+
+End Module

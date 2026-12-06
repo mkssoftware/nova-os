@@ -1,0 +1,252 @@
+' hello_float_inspection3.nova - Beweisprogramm fuer FloatInspection2.nlf
+' (Baustein 26), TEIL B: NextUp/NextDown. Siehe hello_float_inspection2.nova
+' fuer IsInteger/AlmostEqual/FusedMultiplyAdd/ScaleB/ILogB (reiner
+' Technik-Split wegen des NovaLang v0.3-Limits von 64 Integer-Variablen
+' PRO MODUL). Dupliziert die Functions lokal (wie alle bisherigen
+' hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch KEINEN
+' Cross-Modul-Import ausfuehren.
+'
+' Host-seitig gegen Python math.nextafter verifiziert: NextUp(1.0) hat die
+' Rohbitmuster lo=1,hi=1072693248; NextDown(1.0) hat lo=-1,hi=1072693247.
+Module HelloFloatInspection3
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim nu1 As Double = 0.0
+        nu1 = NextUp(1.0)
+        Dim nuBuf As Buffer(8)
+        PokeDouble(nuBuf, 0, nu1)
+        Dim nuLo As Integer = 0
+        nuLo = PeekInt(nuBuf, 0)
+        Dim nuHi As Integer = 0
+        nuHi = PeekInt(nuBuf, 4)
+        If nuLo <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextUp(1.0) lo wrong")
+        End If
+        If nuHi <> 1072693248 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextUp(1.0) hi wrong")
+        End If
+
+        Dim nd1 As Double = 0.0
+        nd1 = NextDown(1.0)
+        Dim ndBuf As Buffer(8)
+        PokeDouble(ndBuf, 0, nd1)
+        Dim ndLo As Integer = 0
+        ndLo = PeekInt(ndBuf, 0)
+        Dim ndHi As Integer = 0
+        ndHi = PeekInt(ndBuf, 4)
+        Dim negOneLo As Integer = 0
+        negOneLo = 0 - 1
+        If ndLo <> negOneLo Then
+            ok = 0
+            Console.WriteLine("DIAG: NextDown(1.0) lo wrong")
+        End If
+        If ndHi <> 1072693247 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextDown(1.0) hi wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("float inspection part2b is correct")
+        Else
+            Console.WriteLine("float inspection part2b is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function FiDecompose2(x As Double, outAddr As Integer) As Int32
+        Dim fd2Buf As Buffer(16)
+        Dim fd2Addr As Integer = 0
+        fd2Addr = AddressOf(fd2Buf)
+        PokeDouble(fd2Buf, 0, x)
+        Dim fd2Lo As Integer = 0
+        fd2Lo = PeekInt(fd2Buf, 0)
+        Dim fd2Hi As Integer = 0
+        fd2Hi = PeekInt(fd2Buf, 4)
+
+        Dim fd2HiLow31 As Integer = 0
+        Dim fd2Sign As Integer = 0
+        Dim fd2MinInt As Integer = 0
+        fd2MinInt = 0 - 2147483647
+        fd2MinInt = fd2MinInt - 1
+        If fd2Hi < 0 Then
+            fd2Sign = 1
+            fd2HiLow31 = fd2Hi + fd2MinInt
+        Else
+            fd2Sign = 0
+            fd2HiLow31 = fd2Hi
+        End If
+
+        Dim fd2Exponent As Integer = 0
+        fd2Exponent = fd2HiLow31 / 1048576
+        Dim fd2MantHigh As Integer = 0
+        fd2MantHigh = fd2HiLow31 % 1048576
+
+        Dim fd2MantNZ As Integer = 0
+        If fd2MantHigh <> 0 Then
+            fd2MantNZ = 1
+        Else
+            If fd2Lo <> 0 Then
+                fd2MantNZ = 1
+            Else
+                fd2MantNZ = 0
+            End If
+        End If
+
+        PokeIntAt(outAddr, 0, fd2Sign)
+        PokeIntAt(outAddr, 4, fd2Exponent)
+        PokeIntAt(outAddr, 8, fd2MantNZ)
+        Return 0
+    End Function
+
+    Function NextUp(x As Double) As Double
+        Dim nu2Buf As Buffer(8)
+        Dim nu2Addr As Integer = 0
+        nu2Addr = AddressOf(nu2Buf)
+        PokeDouble(nu2Buf, 0, x)
+        Dim nu2Lo As Integer = 0
+        nu2Lo = PeekInt(nu2Buf, 0)
+        Dim nu2Hi As Integer = 0
+        nu2Hi = PeekInt(nu2Buf, 4)
+
+        Dim nu2OutBuf As Buffer(12)
+        Dim nu2OutAddr As Integer = 0
+        nu2OutAddr = AddressOf(nu2OutBuf)
+        Dim nu2Decomp As Integer = 0
+        nu2Decomp = FiDecompose2(x, nu2OutAddr)
+        Dim nu2Sign As Integer = 0
+        nu2Sign = PeekIntAt(nu2OutAddr, 0)
+        Dim nu2Exp As Integer = 0
+        nu2Exp = PeekIntAt(nu2OutAddr, 4)
+        Dim nu2MantNZ As Integer = 0
+        nu2MantNZ = PeekIntAt(nu2OutAddr, 8)
+
+        If nu2Exp = 2047 Then
+            If nu2MantNZ = 1 Then
+                Return x
+            End If
+        End If
+        If nu2Exp = 2047 Then
+            If nu2Sign = 0 Then
+                If nu2MantNZ = 0 Then
+                    Return x
+                End If
+            End If
+        End If
+        If nu2Exp = 0 Then
+            If nu2MantNZ = 0 Then
+                PokeIntAt(nu2Addr, 0, 1)
+                PokeIntAt(nu2Addr, 4, 0)
+                Dim nu2ZeroResult As Double = 0.0
+                nu2ZeroResult = PeekDouble(nu2Buf, 0)
+                Return nu2ZeroResult
+            End If
+        End If
+
+        Dim nu2Delta As Integer = 1
+        If nu2Sign = 1 Then
+            Dim nu2DeltaNeg As Integer = 0
+            nu2DeltaNeg = 0 - 1
+            nu2Delta = nu2DeltaNeg
+        End If
+        Dim nu2NewLo As Integer = 0
+        nu2NewLo = nu2Lo + nu2Delta
+        Dim nu2Carry As Integer = 0
+        If nu2Delta = 1 Then
+            If nu2NewLo = 0 Then
+                nu2Carry = 1
+            End If
+        Else
+            If nu2Lo = 0 Then
+                Dim nu2BorrowOne As Integer = 0
+                nu2BorrowOne = 0 - 1
+                nu2Carry = nu2BorrowOne
+            End If
+        End If
+        Dim nu2NewHi As Integer = 0
+        nu2NewHi = nu2Hi + nu2Carry
+        PokeIntAt(nu2Addr, 0, nu2NewLo)
+        PokeIntAt(nu2Addr, 4, nu2NewHi)
+        Dim nu2Result As Double = 0.0
+        nu2Result = PeekDouble(nu2Buf, 0)
+        Return nu2Result
+    End Function
+
+    Function NextDown(x As Double) As Double
+        Dim nd2Buf As Buffer(8)
+        Dim nd2Addr As Integer = 0
+        nd2Addr = AddressOf(nd2Buf)
+        PokeDouble(nd2Buf, 0, x)
+        Dim nd2Lo As Integer = 0
+        nd2Lo = PeekInt(nd2Buf, 0)
+        Dim nd2Hi As Integer = 0
+        nd2Hi = PeekInt(nd2Buf, 4)
+
+        Dim nd2OutBuf As Buffer(12)
+        Dim nd2OutAddr As Integer = 0
+        nd2OutAddr = AddressOf(nd2OutBuf)
+        Dim nd2Decomp As Integer = 0
+        nd2Decomp = FiDecompose2(x, nd2OutAddr)
+        Dim nd2Sign As Integer = 0
+        nd2Sign = PeekIntAt(nd2OutAddr, 0)
+        Dim nd2Exp As Integer = 0
+        nd2Exp = PeekIntAt(nd2OutAddr, 4)
+        Dim nd2MantNZ As Integer = 0
+        nd2MantNZ = PeekIntAt(nd2OutAddr, 8)
+
+        If nd2Exp = 2047 Then
+            If nd2MantNZ = 1 Then
+                Return x
+            End If
+        End If
+        If nd2Exp = 2047 Then
+            If nd2Sign = 1 Then
+                If nd2MantNZ = 0 Then
+                    Return x
+                End If
+            End If
+        End If
+        If nd2Exp = 0 Then
+            If nd2MantNZ = 0 Then
+                Dim nd2NegHi As Integer = 0
+                nd2NegHi = 0 - 2147483647
+                nd2NegHi = nd2NegHi - 1
+                PokeIntAt(nd2Addr, 0, 1)
+                PokeIntAt(nd2Addr, 4, nd2NegHi)
+                Dim nd2ZeroResult As Double = 0.0
+                nd2ZeroResult = PeekDouble(nd2Buf, 0)
+                Return nd2ZeroResult
+            End If
+        End If
+
+        Dim nd2Delta As Integer = 0
+        nd2Delta = 0 - 1
+        If nd2Sign = 1 Then
+            nd2Delta = 1
+        End If
+        Dim nd2NewLo As Integer = 0
+        nd2NewLo = nd2Lo + nd2Delta
+        Dim nd2Carry As Integer = 0
+        If nd2Delta = 1 Then
+            If nd2NewLo = 0 Then
+                nd2Carry = 1
+            End If
+        Else
+            If nd2Lo = 0 Then
+                Dim nd2BorrowOne As Integer = 0
+                nd2BorrowOne = 0 - 1
+                nd2Carry = nd2BorrowOne
+            End If
+        End If
+        Dim nd2NewHi As Integer = 0
+        nd2NewHi = nd2Hi + nd2Carry
+        PokeIntAt(nd2Addr, 0, nd2NewLo)
+        PokeIntAt(nd2Addr, 4, nd2NewHi)
+        Dim nd2Result As Double = 0.0
+        nd2Result = PeekDouble(nd2Buf, 0)
+        Return nd2Result
+    End Function
+End Module

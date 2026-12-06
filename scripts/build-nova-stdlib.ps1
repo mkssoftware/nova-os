@@ -7,10 +7,13 @@
 # installiert unter dem EXAKTEN, vom Nutzer vorgegebenen Pfad
 # /System/libary/standart/ (bewusst diese Schreibung, siehe Auftrag) und
 # folgt der geforderten TIEFEN Modularitaet: EIN .nlm pro Funktionsgruppe
-# (z.B. Math/Basic.nova), NICHT eine grosse Datei pro Kategorie.
+# (z.B. Math/Basic.nlf), NICHT eine grosse Datei pro Kategorie.
 #
-# Erfasst JEDE *.nova-Datei UNTER toolchain/nova-stdlib/src/ (beliebig
-# tief verschachtelt, z.B. Math/Basic.nova, Math/Statistics/Mean.nova),
+# Quelldateiendung .nlf (2026-12-04, auf ausdruecklichen Nutzerwunsch an
+# NovaStandartLibary.docx Abschnitt 3 angeglichen - vorher .nova, siehe
+# project_nova_stdlib_mandate.md). Erfasst JEDE *.nlf-Datei UNTER
+# toolchain/nova-stdlib/src/ (beliebig tief verschachtelt, z.B.
+# Math/Basic.nlf, Math/Statistics/Mean.nlf),
 # erkennt per Quelldatei-Hash, ob eine Neukompilierung noetig ist, baut
 # jede zu einer eigenstaendigen NEF-Dynamic-Library (.nlm), und schreibt
 # am Ende EIN generiertes C-Modul (kernel/newkernel/nova_stdlib_blobs.
@@ -77,7 +80,7 @@ $libRodataVaddr = 0x00410000
 
 if (-not (Test-Path $stdlibSrc)) { throw "Quellverzeichnis fehlt: $stdlibSrc" }
 
-$novaFiles = Get-ChildItem -Path $stdlibSrc -Filter "*.nova" -Recurse | Sort-Object FullName
+$novaFiles = Get-ChildItem -Path $stdlibSrc -Filter "*.nlf" -Recurse | Sort-Object FullName
 $builtEntries = @() # je {RelDir, BaseName, NlmPath, InstallRelPath}
 $anyRebuilt = $false
 
@@ -160,7 +163,7 @@ Write-Output "-- Generiere nova_stdlib_blobs.generated.c/.h ($($builtEntries.Cou
 
 $hLines = New-Object System.Collections.Generic.List[string]
 $hLines.Add("/* AUTOMATISCH GENERIERT von scripts/build-nova-stdlib.ps1 - NICHT BEARBEITEN.")
-$hLines.Add("   Quelle: toolchain/nova-stdlib/src, beliebig tief verschachtelte .nova-Dateien")
+$hLines.Add("   Quelle: toolchain/nova-stdlib/src, beliebig tief verschachtelte .nlf-Dateien")
 $hLines.Add("   (Nova Standard Library-Auftrag, siehe project_nova_stdlib_mandate.md -")
 $hLines.Add("   GETRENNT vom frueheren")
 $hLines.Add("   stdlib_blobs.generated.*, das weiterhin fuer /System/Libraries/NovaLang")

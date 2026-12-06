@@ -84,6 +84,25 @@ int syscall_explorer_visible_value(void) {
 static uint32_t syscall_shutdown_authorized_pid = 0;
 static uint32_t syscall_shutdown_cap_id = 0;
 
+/* Zweite cap_core-Verdrahtung nach demselben Muster (Vision-Verdrahtung,
+   docs/kernel/NOVAOS_VISION_GAP_ANALYSIS.md Abschnitt 10): die vier
+   TOGGLE_*-Operationen pruefen bisher NUR die flache SECURITY_CAP_
+   DISPLAY_SYSTEM_UI-Bitmaske (security.c) - cap_core.c's Delegations-
+   Engine bleibt fuer sie bisher ungenutzt, obwohl sie strukturell genau
+   das bietet, was KERNEL_GAP_ANALYSIS.md Abschnitt 2.2 als "Capability-
+   Enforcement vereinheitlichen" verlangt. Anders als Shutdown (genau 1
+   Inhaber) brauchen hier bis zu 5 echte System-UI-Prozesse gleichzeitig
+   ein Capability - daher eine kleine Tabelle statt eines einzelnen
+   Slots wie bei syscall_shutdown_cap_id. */
+#define CAP_RIGHT_DISPLAY_UI 0x02u
+#define SYSCALL_DISPLAY_UI_CAP_CAPACITY 5u
+typedef struct {
+    uint32_t pid;
+    uint32_t cap_id;
+} syscall_display_ui_cap_entry_t;
+static syscall_display_ui_cap_entry_t syscall_display_ui_caps[SYSCALL_DISPLAY_UI_CAP_CAPACITY];
+static uint32_t syscall_display_ui_cap_count = 0;
+
 static int syscall_sysenter_available = 0;
 static uint32_t syscall_stats_successful = 0;
 static uint32_t syscall_stats_failed = 0;
@@ -193,6 +212,11 @@ void syscall_manager_initialize(void) {
     syscall_call_depth = 0;
     syscall_shutdown_authorized_pid = 0;
     syscall_shutdown_cap_id = 0;
+    syscall_display_ui_cap_count = 0;
+    for (uint32_t i = 0; i < SYSCALL_DISPLAY_UI_CAP_CAPACITY; ++i) {
+        syscall_display_ui_caps[i].pid = 0;
+        syscall_display_ui_caps[i].cap_id = 0;
+    }
 
     syscall_mgr_initialized = 1;
 }
@@ -231,6 +255,43 @@ int syscall_shutdown_authorized(uint32_t caller_cr3) {
        Startmenue-Prozess diese Security-Cap jetzt ebenfalls real erteilt
        (siehe dortigen Kommentar). */
     return (security_check(caller_pid, SECURITY_CAP_POWER_SHUTDOWN) == 1) ? 1 : 0;
+}
+
+/* Vergibt ein cap_core-Delegations-Capability fuer die TOGGLE_*-Gruppe
+   an einen echten System-UI-Prozess. Idempotent (ein bereits
+   eingetragener pid wird nicht doppelt angelegt) - ushell_process.c
+   ruft diese Funktion fuer jeden der fuenf UI-Prozesse genau einmal bei
+   dessen Spawn auf, analog zu syscall_grant_shutdown_capability(). */
+int syscall_grant_display_ui_capability(uint32_t pid) {
+    if (pid == 0) return -1;
+    for (uint32_t i = 0; i < syscall_display_ui_cap_count; ++i) {
+        if (syscall_display_ui_caps[i].pid == pid) return 0;
+    }
+    if (syscall_display_ui_cap_count >= SYSCALL_DISPLAY_UI_CAP_CAPACITY) return -1;
+    uint32_t cap_id = 0;
+    if (cap_create(pid, CAP_RIGHT_DISPLAY_UI, 0u, CAP_DOMAIN_KERNEL, &cap_id) != 0) {
+        return -1;
+    }
+    syscall_display_ui_caps[syscall_display_ui_cap_count].pid = pid;
+    syscall_display_ui_caps[syscall_display_ui_cap_count].cap_id = cap_id;
+    ++syscall_display_ui_cap_count;
+    return 0;
+}
+
+/* 1 = Inhaber eines gueltigen Display-UI-cap_core-Capability, 0 sonst
+   (fail-closed, analog zu syscall_shutdown_authorized()). Defense in
+   Depth: wird den vier TOGGLE_*-Zweigen ZUSAETZLICH zur bestehenden
+   SECURITY_CAP_DISPLAY_SYSTEM_UI-Pruefung vorgeschaltet - kann eine
+   vorher erlaubte Operation nur noch zusaetzlich einschraenken, nie
+   lockern. */
+static int syscall_display_ui_authorized(uint32_t pid) {
+    if (pid == 0) return 0;
+    for (uint32_t i = 0; i < syscall_display_ui_cap_count; ++i) {
+        if (syscall_display_ui_caps[i].pid == pid) {
+            return (cap_check(syscall_display_ui_caps[i].cap_id, CAP_RIGHT_DISPLAY_UI) == 0) ? 1 : 0;
+        }
+    }
+    return 0;
 }
 
 /* Ermittelt den echten Besitzer eines Syscalls aus dem aktuell aktiven
@@ -729,8 +790,16 @@ uint32_t syscall_dispatch(uint32_t frame_ptr) {
            statt eines neuen Bits - passt semantisch genau und wird den
            fuenf echten System-UI-Prozessen (Taskbar/Startmenue/Explorer/
            Einstellungen/Icons) bei ihrem Spawn gewaehrt (siehe
-           ushell_process.c). */
-        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI)) {
+           ushell_process.c).
+
+           2026-12-04 (Vision-Verdrahtung, "verdrahte alles"): ZUSAETZLICH
+           zur flachen Bitmaske jetzt auch syscall_display_ui_authorized()
+           (cap_core.c-Delegations-Capability, Defense in Depth - exakt
+           dasselbe Muster wie syscall_shutdown_authorized() fuer
+           SYSCALL_CORE_SHUTDOWN) - beide Bedingungen muessen gelten, kein
+           Pfad wird dadurch lockerer als vorher. */
+        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) ||
+            !syscall_display_ui_authorized(caller_pid)) {
             ++syscall_stats_failed;
             frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_CAP);
             return frame_ptr;
@@ -749,7 +818,8 @@ uint32_t syscall_dispatch(uint32_t frame_ptr) {
     }
 
     if (operation == SYSCALL_CORE_TOGGLE_EXPLORER) {
-        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI)) {
+        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) ||
+            !syscall_display_ui_authorized(caller_pid)) {
             ++syscall_stats_failed;
             frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_CAP);
             return frame_ptr;
@@ -768,7 +838,8 @@ uint32_t syscall_dispatch(uint32_t frame_ptr) {
     }
 
     if (operation == SYSCALL_CORE_TOGGLE_SETTINGS) {
-        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI)) {
+        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) ||
+            !syscall_display_ui_authorized(caller_pid)) {
             ++syscall_stats_failed;
             frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_CAP);
             return frame_ptr;
@@ -787,7 +858,8 @@ uint32_t syscall_dispatch(uint32_t frame_ptr) {
     }
 
     if (operation == SYSCALL_CORE_TOGGLE_AUTOHIDE) {
-        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI)) {
+        if (!security_check(caller_pid, SECURITY_CAP_DISPLAY_SYSTEM_UI) ||
+            !syscall_display_ui_authorized(caller_pid)) {
             ++syscall_stats_failed;
             frame_write(frame_ptr, FRAME_OFF_EAX, (uint32_t)SYSCALL_STATUS_CAP);
             return frame_ptr;
@@ -1476,6 +1548,18 @@ int syscall_manager_self_test(void) {
     if (frame_read(frame_addr, FRAME_OFF_EDI) > 23u) return -1; /* Stunde */
     if (frame_read(frame_addr, FRAME_OFF_ESI) > 59u) return -1; /* Minute */
 
+    /* 2026-12-04 (Vision-Verdrahtung): die vier TOGGLE_*-Zweige verlangen
+       jetzt ZUSAETZLICH syscall_display_ui_authorized() - der synthetische
+       Selbsttest-Aufrufer PID 1 (Kernel-CR3-Fallback, siehe
+       process_find_by_cr3()-Kommentar) braucht daher dasselbe cap_core-
+       Capability wie spaeter die echten UI-Prozesse, SONST wuerden die
+       folgenden TOGGLE-Tests jetzt faelschlich mit SYSCALL_STATUS_CAP
+       scheitern, obwohl SECURITY_CAP_DISPLAY_SYSTEM_UI (security.c)
+       bereits erfuellt ist. Nach den TOGGLE-Tests wieder zurueckgenommen
+       (Tabelle noch leer: kein echter Prozess wurde vor diesem Selbsttest
+       jemals eingetragen, siehe ushell_process_initialize()-Reihenfolge). */
+    if (syscall_grant_display_ui_capability(1u) != 0) return -1;
+
     /* SYSCALL_CORE_TOGGLE_START_MENU/_GET_START_MENU_VISIBLE: reines
        Kernel-Flag (kein Fenster mehr noetig) - zweimal umschalten muss
        exakt zum Ausgangszustand zurueckfuehren, GET muss den jeweils
@@ -1550,6 +1634,16 @@ int syscall_manager_self_test(void) {
     if (frame_read(frame_addr, FRAME_OFF_EAX) != (uint32_t)SYSCALL_STATUS_OK) return -1;
     if (frame_read(frame_addr, FRAME_OFF_EDI) != autohide_before) return -1; /* zurueck auf Ausgangszustand */
 
+    /* Testvergabe fuer PID 1 (oben) wieder zuruecknehmen - Tabelle ist
+       noch genau 1 Eintrag gross, da kein echter Prozess vor diesem
+       Selbsttest jemals eingetragen wurde. Sonst wuerde PID 1 dauerhaft
+       einen der 5 Slots belegen und der fuenfte echte UI-Prozess-Spawn
+       in ushell_process_initialize() wuerde spaeter an der vollen
+       Tabelle scheitern. */
+    syscall_display_ui_cap_count = 0;
+    syscall_display_ui_caps[0].pid = 0;
+    syscall_display_ui_caps[0].cap_id = 0;
+
     /* NPSPEC-SECURITY-CAPABILITY-0001: der echte Dispatch-Pfad fuer
        SYSCALL_CORE_SHUTDOWN darf HIER gefahrlos durchlaufen werden, weil
        an dieser Boot-Stelle (deutlich vor ushell_process_initialize(),
@@ -1585,12 +1679,25 @@ int syscall_manager_self_test(void) {
     if (syscall_shutdown_authorized(0xDEADF00Du) != 0) goto cap_test_fail; /* anderer Prozess */
     if (syscall_shutdown_authorized(0x12345678u) != 0) goto cap_test_fail; /* unbekanntes cr3 */
 
+    /* Dieselbe Beweisfuehrung fuer syscall_display_ui_authorized() (die
+       vierte TOGGLE_*-Gruppe) - diesmal direkt per PID statt cr3, da die
+       Funktion selbst keine cr3-Aufloesung braucht (syscall_dispatch()
+       uebergibt ihr bereits den aufgeloesten caller_pid). */
+    if (syscall_display_ui_authorized(cap_test_pid) != 0) goto cap_test_fail; /* noch keine Vergabe */
+    if (syscall_grant_display_ui_capability(cap_test_pid) != 0) goto cap_test_fail;
+    if (syscall_display_ui_authorized(cap_test_pid) != 1) goto cap_test_fail; /* Inhaber */
+    if (syscall_display_ui_authorized(other_pid) != 0) goto cap_test_fail; /* anderer Prozess */
+    if (syscall_grant_display_ui_capability(cap_test_pid) != 0) goto cap_test_fail; /* idempotent: zweite Vergabe an denselben pid darf nicht fehlschlagen */
+
     process_terminate(cap_test_pid, 0u);
     process_reap(cap_test_pid);
     process_terminate(other_pid, 0u);
     process_reap(other_pid);
     syscall_shutdown_authorized_pid = 0; /* Testvergabe zuruecknehmen */
     syscall_shutdown_cap_id = 0;
+    syscall_display_ui_cap_count = 0; /* Testvergabe zuruecknehmen (nur dieser 1 Eintrag) */
+    syscall_display_ui_caps[0].pid = 0;
+    syscall_display_ui_caps[0].cap_id = 0;
 
     serial_puts("NOVA: System Call Interface Selbsttest OK (7/7)\r\n");
     return 0;
@@ -1602,5 +1709,8 @@ cap_test_fail:
     process_reap(other_pid);
     syscall_shutdown_authorized_pid = 0;
     syscall_shutdown_cap_id = 0;
+    syscall_display_ui_cap_count = 0;
+    syscall_display_ui_caps[0].pid = 0;
+    syscall_display_ui_caps[0].cap_id = 0;
     return -1;
 }

@@ -23,7 +23,10 @@ typedef enum NcStmtKind {
     STMT_THROW, /* "Throw New <Typname>(StringExpr)" (v0.19, siehe NOVALANG_SPEC_v0.19.md) - der Exception-Typname wird geparst, aber NICHT gespeichert (kein Exception-Typsystem). Fuer sich allein (ausserhalb eines Try, siehe STMT_TRY) gibt sie die Nachricht aus (teilt sich string_arg/string_len mit STMT_WRITELINE) und haelt den Prozess danach PERMANENT an (dieselbe YIELD-Endlosschleife wie STMT_RETURN) - NovaOS kennt sonst kein Stack-Unwinding (siehe NOVALANG_SPEC_v0.1.md Abschnitt 3). */
     STMT_ASSIGN_INT_FROM_DBL, /* "x = ToInt(DblExpr)" (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte Gleitkomma-nach-Ganzzahl-Konvertierung (cvttsd2si, Abschneiden Richtung Null) in eine bereits per "Dim x As Integer" deklarierte Ganzzahlvariable. Die Bruecke, die beweist, dass die SSE2-Arithmetik (STMT_ASSIGN_DBL) tatsaechlich lief - ueber die bestehende If/WriteLine-Maschinerie testbar, ohne eine eigene Double-Vergleichsinstruktion zu brauchen. */
     STMT_ASSIGN_DBL, /* "x = DblExpr" (v0.22, siehe NOVALANG_SPEC_v0.22.md) - echte Laufzeit-Gleitkomma-Zuweisung per SSE2 (movsd/addsd/subsd/mulsd/divsd), fuer eine per "Dim x As Double = DblExpr" deklarierte Laufzeit-Variable. ANDERS als die seit v0.20 bestehenden "Const ... As Double" (siehe NcModule::double_var_*), die rein compile-time bleiben. */
-    STMT_TRY /* "Try ... Catch ... End Try" (v0.21, siehe NOVALANG_SPEC_v0.21.md) - teilt sich if_then_body (Try-Koerper)/if_else_body (Catch-Koerper) mit STMT_IF. EINFACHE, NICHT verschachtelbare Version: faengt JEDEN "Throw" innerhalb des Try-Koerpers ab (kein Exception-Typsystem, daher kein typselektives Catch) und fuehrt dann den Catch-Koerper aus, statt den Prozess anzuhalten. KEIN Stack-Unwinding ueber Funktionsgrenzen - ein Throw in einer AUFGERUFENEN Function wird vom Try der aufrufenden Function NICHT abgefangen. */
+    STMT_TRY, /* "Try ... Catch ... End Try" (v0.21, siehe NOVALANG_SPEC_v0.21.md) - teilt sich if_then_body (Try-Koerper)/if_else_body (Catch-Koerper) mit STMT_IF. EINFACHE, NICHT verschachtelbare Version: faengt JEDEN "Throw" innerhalb des Try-Koerpers ab (kein Exception-Typsystem, daher kein typselektives Catch) und fuehrt dann den Catch-Koerper aus, statt den Prozess anzuhalten. KEIN Stack-Unwinding ueber Funktionsgrenzen - ein Throw in einer AUFGERUFENEN Function wird vom Try der aufrufenden Function NICHT abgefangen. */
+    STMT_POKE_DOUBLE, /* "PokeDouble(buffer, byteOffset, DblExpr)" (v0.27, siehe NOVALANG_SPEC_v0.27.md) - 8-Byte-Variante von STMT_POKE fuer einen BENANNTEN Puffer, Wert ist ein voller DblExpr (kommt aus XMM0, nicht EAX). */
+    STMT_POKE_INT_AT, /* "PokeIntAt(AddrExpr, OffsetExpr, ValueExpr)" (v0.27) - generalisierte Speicherschreib-Operation mit LAUFZEIT-berechneter Adresse (kein benannter Puffer) - macht Arrays/Mehrfach-Rueckgabewerte ueber Funktionsgrenzen hinweg moeglich (Aufrufer uebergibt AddressOf(buf) als gewoehnliches Integer-Argument). */
+    STMT_POKE_DOUBLE_AT /* "PokeDoubleAt(AddrExpr, OffsetExpr, DblExpr)" (v0.27) - wie STMT_POKE_INT_AT, aber 8 Byte breit (Wert ist ein voller DblExpr). */
 } NcStmtKind;
 
 /* Ein Operand von SysCall(...)/PokeInt(...) - absichtlich nur Literal/
@@ -60,6 +63,19 @@ typedef struct NcIntTerm {
     uint32_t   peek_offset_var_index;
     int64_t    literal;
     uint32_t   var_index;
+    /* v0.27 (siehe NOVALANG_SPEC_v0.27.md): "PeekIntAt(AddrExpr,
+       OffsetExpr)" - GENERALISIERTE Speicherlese-Operation: AddrExpr/
+       OffsetExpr sind BELIEBIGE IntExpr (nicht nur ein benannter
+       Puffer + Literal/Variable-Offset wie is_peek oben) - braucht zur
+       Laufzeit echte Zeigerarithmetik (Addr+Offset, siehe emit_int_
+       expr()-Kommentar in codegen_x86.c). Macht Arrays/Mehrfach-
+       Rueckgabewerte ueber Funktionsgrenzen hinweg moeglich (Aufrufer
+       uebergibt AddressOf(buf) als gewoehnliches Integer-Argument).
+       Hat Vorrang vor is_peek/is_var/literal. Nur als EINZIGER Term
+       einer Expression erlaubt (wie is_peek mit Variable-Offset). */
+    int        is_peek_at;
+    struct NcIntTerm *peek_at_addr_expr;
+    struct NcIntTerm *peek_at_offset_expr;
     struct NcIntTerm *next;
 } NcIntTerm;
 
@@ -91,6 +107,19 @@ typedef struct NcDblTerm {
        nova-stdlib/src/Math/Rounding.nova. */
     int        is_to_double;
     struct NcIntTerm *to_double_expr;
+    /* v0.27 (siehe NOVALANG_SPEC_v0.27.md): "PeekDouble(buffer,
+       byteOffset)" - analog zu PeekInt/PeekByte (benannter Puffer,
+       Literal- ODER Variable-Offset), aber 8 Byte breit (movsd statt
+       mov/movzx). Nur als EINZIGER Term einer Expression erlaubt. */
+    int        is_peek_double;
+    uint32_t   peek_dbl_addr;
+    int        peek_dbl_offset_is_var;
+    uint32_t   peek_dbl_offset_var_index;
+    /* v0.27: "PeekDoubleAt(AddrExpr, OffsetExpr)" - generalisiert wie
+       is_peek_at (NcIntTerm), aber fuer Double (movsd statt mov). */
+    int        is_peek_dbl_at;
+    struct NcIntTerm *peek_dbl_at_addr_expr;
+    struct NcIntTerm *peek_dbl_at_offset_expr;
     struct NcDblTerm *next;
 } NcDblTerm;
 
@@ -149,6 +178,30 @@ typedef struct NcStmt {
     int        poke_offset_is_var;
     uint32_t   poke_offset_var_index;
     NcSysArg   poke_value;
+
+    /* STMT_POKE_DOUBLE (v0.27, siehe NOVALANG_SPEC_v0.27.md): "PokeDouble
+       (buffer, byteOffset, DblExpr)" - 8-Byte-Variante von STMT_POKE
+       fuer einen BENANNTEN Puffer; poke_dbl_addr/poke_dbl_offset_is_var/
+       poke_dbl_offset_var_index spiegeln poke_addr/poke_offset_is_var/
+       poke_offset_var_index exakt, nur fuer die Double-Breite. Der Wert
+       ist ein VOLLER DblExpr (nicht nur ein einzelner Wert wie bei
+       STMT_POKE/NcSysArg) - kommt aus XMM0, nicht EAX. */
+    uint32_t   poke_dbl_addr;
+    int        poke_dbl_offset_is_var;
+    uint32_t   poke_dbl_offset_var_index;
+    NcDblTerm *poke_dbl_value;
+
+    /* STMT_POKE_INT_AT/STMT_POKE_DOUBLE_AT (v0.27): generalisierte
+       Speicherschreib-Operation mit LAUFZEIT-berechneter Adresse
+       (AddrExpr + OffsetExpr, beide beliebige IntExpr) statt eines
+       benannten Puffers - siehe NcIntTerm::is_peek_at-Kommentar fuer die
+       volle Begruendung (Arrays/Mehrfach-Rueckgabewerte ueber
+       Funktionsgrenzen hinweg). poke_at_int_value gilt nur bei
+       STMT_POKE_INT_AT, poke_at_dbl_value nur bei STMT_POKE_DOUBLE_AT. */
+    struct NcIntTerm *poke_at_addr_expr;
+    struct NcIntTerm *poke_at_offset_expr;
+    struct NcIntTerm *poke_at_int_value;
+    NcDblTerm        *poke_at_dbl_value;
 
     /* STMT_WRITEBUFFER: "Console.WriteBuffer(buffer, lengthExpr)"
        (v0.7, siehe NOVALANG_SPEC_v0.7.md) - writebuf_addr ist bereits

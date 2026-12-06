@@ -1,0 +1,103 @@
+' hello_divrem_swap.nova - Beweisprogramm fuer Basic.nlf DivRem/Swap
+' (Baustein 24, siehe Math Abschnitt 2 "Grundlegende Funktionen"). Beide
+' Functions nutzen NovaLang v0.27 (PeekIntAt/PokeIntAt auf einer per
+' AddressOf() gewonnenen Laufzeitadresse) als Ersatz fuer den fehlenden
+' Mehrfachrueckgabewert bzw. By-Reference-Parameter. Dupliziert die
+' Functions lokal (wie alle bisherigen hello_*-Beweisprogramme), da NovaOS
+' Boot-Selbsttests noch KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig verifiziert: DivRem(17,5) -> q=3,r=2; DivRem(-17,5) -> q=-3,
+' r=-2 (Rest folgt dem Vorzeichen des Dividenden, wie der rohe "%"-
+' Operator - NICHT wie das mathematische Mod()); Swap(7,42) -> (42,7).
+Module HelloDivRemSwap
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim outBuf As Buffer(8)
+        Dim outAddr As Integer = 0
+        outAddr = AddressOf(outBuf)
+
+        Dim q1 As Integer = 0
+        q1 = DivRem(17, 5, outAddr)
+        Dim r1 As Integer = 0
+        r1 = PeekIntAt(outAddr, 0)
+        If q1 <> 3 Then
+            ok = 0
+            Console.WriteLine("DIAG: DivRem(17,5) quotient wrong")
+        End If
+        If r1 <> 2 Then
+            ok = 0
+            Console.WriteLine("DIAG: DivRem(17,5) remainder wrong")
+        End If
+
+        Dim negSeventeen As Integer = 0
+        negSeventeen = -17
+        Dim q2 As Integer = 0
+        q2 = DivRem(negSeventeen, 5, outAddr)
+        Dim r2 As Integer = 0
+        r2 = PeekIntAt(outAddr, 0)
+        Dim negThree As Integer = 0
+        negThree = -3
+        Dim negTwo As Integer = 0
+        negTwo = -2
+        If q2 <> negThree Then
+            ok = 0
+            Console.WriteLine("DIAG: DivRem(-17,5) quotient wrong")
+        End If
+        If r2 <> negTwo Then
+            ok = 0
+            Console.WriteLine("DIAG: DivRem(-17,5) remainder wrong")
+        End If
+
+        Dim pairBuf As Buffer(8)
+        Dim pairAddr As Integer = 0
+        pairAddr = AddressOf(pairBuf)
+        PokeIntAt(pairAddr, 0, 7)
+        PokeIntAt(pairAddr, 4, 42)
+        Dim addrA As Integer = 0
+        addrA = pairAddr
+        Dim addrB As Integer = 0
+        addrB = pairAddr + 4
+        Dim swapResult As Integer = 0
+        swapResult = Swap(addrA, addrB)
+        Dim swapped1 As Integer = 0
+        swapped1 = PeekIntAt(pairAddr, 0)
+        Dim swapped2 As Integer = 0
+        swapped2 = PeekIntAt(pairAddr, 4)
+        If swapped1 <> 42 Then
+            ok = 0
+            Console.WriteLine("DIAG: Swap first value wrong")
+        End If
+        If swapped2 <> 7 Then
+            ok = 0
+            Console.WriteLine("DIAG: Swap second value wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("divrem and swap is correct")
+        Else
+            Console.WriteLine("divrem and swap is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function DivRem(a As Integer, b As Integer, remAddr As Integer) As Int32
+        Dim drQ As Integer = 0
+        drQ = a / b
+        Dim drR As Integer = 0
+        drR = a % b
+        PokeIntAt(remAddr, 0, drR)
+        Return drQ
+    End Function
+
+    Function Swap(addrA As Integer, addrB As Integer) As Int32
+        Dim swVa As Integer = 0
+        swVa = PeekIntAt(addrA, 0)
+        Dim swVb As Integer = 0
+        swVb = PeekIntAt(addrB, 0)
+        PokeIntAt(addrA, 0, swVb)
+        PokeIntAt(addrB, 0, swVa)
+        Return 0
+    End Function
+End Module

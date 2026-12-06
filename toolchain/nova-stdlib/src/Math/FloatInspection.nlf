@@ -1,0 +1,233 @@
+' FloatInspection.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Zahlenpruefung und Gleitkommafunktionen" (siehe
+' Conceptual/NovaStandartLibary.docx, Nova.Math Abschnitt 9).
+'
+' Teil 1/2 (Baustein 25, 2026-12-05): die acht Praedikate, die sich aus
+' der IEEE-754-Bitzerlegung (Vorzeichen/Exponent/Mantisse-ungleich-Null)
+' direkt ableiten lassen - IsNaN/IsInfinity/IsPositiveInfinity/
+' IsNegativeInfinity/IsFinite/IsNormal/IsSubnormal/IsZero. Die restlichen
+' sieben (IsInteger/AlmostEqual/NextUp/NextDown/FusedMultiplyAdd/ScaleB/
+' ILogB) stehen in FloatInspection2.nlf - reiner Technik-Split wegen des
+' NovaLang v0.3-Limits von 64 Integer-Variablen PRO MODUL (Teil 1 nutzt
+' bereits 41 davon alleine fuer FiDecompose + die acht Praedikate).
+'
+' Bit-Zerlegung (keine Bitoperatoren in NovaLang - nur +,-,*,/,%,Vergleich):
+' PokeDouble schreibt die rohen IEEE-754-Bits in einen Puffer, PeekInt(buf,0)
+' liefert die unteren 32 Bit (lo), PeekInt(buf,4) die oberen 32 Bit (hi) -
+' hi[31]=Vorzeichen, hi[30..20]=Exponent (11 Bit), hi[19..0]=obere 20
+' Mantissenbits. Das Vorzeichenbit wird durch die wohlbekannte Zweier-
+' komplement-Ueberlauf-Eigenschaft entfernt: hi + MIN_INT32 (-2147483648)
+' flippt bei 32-Bit-Wraparound-Arithmetik GENAU Bit 31 (kein echtes
+' bitweises UND/XOR noetig) - danach liefert eine einzige Integer-Division
+' durch 2^20=1048576 den Exponenten direkt, der Rest per "%" die oberen
+' 20 Mantissenbits. Host-seitig gegen Python/struct fuer NaN/+-Inf/+-0/
+' normale/subnormale Werte verifiziert (siehe Baustein-25-Notiz in
+' project_nova_stdlib_mandate.md).
+Module FloatInspection
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' FiDecompose(x, outAddr): zerlegt x in Vorzeichen/Exponent/
+    ' "Mantisse ungleich Null"-Flag und schreibt sie nach outAddr+0/+4/+8.
+    ' Interner Helfer, von allen Praedikaten unten genutzt (spart pro
+    ' Praedikat die komplette Bitzerlegung erneut auszuschreiben).
+    Function FiDecompose(x As Double, outAddr As Integer) As Int32
+        Dim fdBuf As Buffer(16)
+        Dim fdAddr As Integer = 0
+        fdAddr = AddressOf(fdBuf)
+        PokeDouble(fdBuf, 0, x)
+        Dim fdLo As Integer = 0
+        fdLo = PeekInt(fdBuf, 0)
+        Dim fdHi As Integer = 0
+        fdHi = PeekInt(fdBuf, 4)
+
+        Dim fdHiLow31 As Integer = 0
+        Dim fdSign As Integer = 0
+        Dim fdMinInt As Integer = 0
+        fdMinInt = 0 - 2147483647
+        fdMinInt = fdMinInt - 1
+        If fdHi < 0 Then
+            fdSign = 1
+            fdHiLow31 = fdHi + fdMinInt
+        Else
+            fdSign = 0
+            fdHiLow31 = fdHi
+        End If
+
+        Dim fdExponent As Integer = 0
+        fdExponent = fdHiLow31 / 1048576
+        Dim fdMantHigh As Integer = 0
+        fdMantHigh = fdHiLow31 % 1048576
+
+        Dim fdMantNZ As Integer = 0
+        If fdMantHigh <> 0 Then
+            fdMantNZ = 1
+        Else
+            If fdLo <> 0 Then
+                fdMantNZ = 1
+            Else
+                fdMantNZ = 0
+            End If
+        End If
+
+        PokeIntAt(outAddr, 0, fdSign)
+        PokeIntAt(outAddr, 4, fdExponent)
+        PokeIntAt(outAddr, 8, fdMantNZ)
+        Return 0
+    End Function
+
+    ' IsNaN(x): exponent=2047 UND Mantisse<>0.
+    Function IsNaN(x As Double) As Int32
+        Dim inBuf As Buffer(12)
+        Dim inAddr As Integer = 0
+        inAddr = AddressOf(inBuf)
+        Dim inD As Integer = 0
+        inD = FiDecompose(x, inAddr)
+        Dim inExp As Integer = 0
+        inExp = PeekIntAt(inAddr, 4)
+        Dim inMantNZ As Integer = 0
+        inMantNZ = PeekIntAt(inAddr, 8)
+        If inExp = 2047 Then
+            If inMantNZ = 1 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsInfinity(x): exponent=2047 UND Mantisse=0 (beide Vorzeichen).
+    Function IsInfinity(x As Double) As Int32
+        Dim iiBuf As Buffer(12)
+        Dim iiAddr As Integer = 0
+        iiAddr = AddressOf(iiBuf)
+        Dim iiD As Integer = 0
+        iiD = FiDecompose(x, iiAddr)
+        Dim iiExp As Integer = 0
+        iiExp = PeekIntAt(iiAddr, 4)
+        Dim iiMantNZ As Integer = 0
+        iiMantNZ = PeekIntAt(iiAddr, 8)
+        If iiExp = 2047 Then
+            If iiMantNZ = 0 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsPositiveInfinity(x): IsInfinity UND Vorzeichen=0.
+    Function IsPositiveInfinity(x As Double) As Int32
+        Dim piBuf As Buffer(12)
+        Dim piAddr As Integer = 0
+        piAddr = AddressOf(piBuf)
+        Dim piD As Integer = 0
+        piD = FiDecompose(x, piAddr)
+        Dim piSign As Integer = 0
+        piSign = PeekIntAt(piAddr, 0)
+        Dim piExp As Integer = 0
+        piExp = PeekIntAt(piAddr, 4)
+        Dim piMantNZ As Integer = 0
+        piMantNZ = PeekIntAt(piAddr, 8)
+        If piExp = 2047 Then
+            If piMantNZ = 0 Then
+                If piSign = 0 Then
+                    Return 1
+                End If
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsNegativeInfinity(x): IsInfinity UND Vorzeichen=1.
+    Function IsNegativeInfinity(x As Double) As Int32
+        Dim niBuf As Buffer(12)
+        Dim niAddr As Integer = 0
+        niAddr = AddressOf(niBuf)
+        Dim niD As Integer = 0
+        niD = FiDecompose(x, niAddr)
+        Dim niSign As Integer = 0
+        niSign = PeekIntAt(niAddr, 0)
+        Dim niExp As Integer = 0
+        niExp = PeekIntAt(niAddr, 4)
+        Dim niMantNZ As Integer = 0
+        niMantNZ = PeekIntAt(niAddr, 8)
+        If niExp = 2047 Then
+            If niMantNZ = 0 Then
+                If niSign = 1 Then
+                    Return 1
+                End If
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsFinite(x): exponent<>2047 (weder NaN noch Unendlich).
+    Function IsFinite(x As Double) As Int32
+        Dim ifBuf As Buffer(12)
+        Dim ifAddr As Integer = 0
+        ifAddr = AddressOf(ifBuf)
+        Dim ifD As Integer = 0
+        ifD = FiDecompose(x, ifAddr)
+        Dim ifExp As Integer = 0
+        ifExp = PeekIntAt(ifAddr, 4)
+        If ifExp <> 2047 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' IsNormal(x): exponent<>0 UND exponent<>2047.
+    Function IsNormal(x As Double) As Int32
+        Dim nmBuf As Buffer(12)
+        Dim nmAddr As Integer = 0
+        nmAddr = AddressOf(nmBuf)
+        Dim nmD As Integer = 0
+        nmD = FiDecompose(x, nmAddr)
+        Dim nmExp As Integer = 0
+        nmExp = PeekIntAt(nmAddr, 4)
+        If nmExp <> 0 Then
+            If nmExp <> 2047 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsSubnormal(x): exponent=0 UND Mantisse<>0.
+    Function IsSubnormal(x As Double) As Int32
+        Dim ssBuf As Buffer(12)
+        Dim ssAddr As Integer = 0
+        ssAddr = AddressOf(ssBuf)
+        Dim ssD As Integer = 0
+        ssD = FiDecompose(x, ssAddr)
+        Dim ssExp As Integer = 0
+        ssExp = PeekIntAt(ssAddr, 4)
+        Dim ssMantNZ As Integer = 0
+        ssMantNZ = PeekIntAt(ssAddr, 8)
+        If ssExp = 0 Then
+            If ssMantNZ = 1 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+
+    ' IsZero(x): exponent=0 UND Mantisse=0 (erfasst sowohl +0 als auch -0).
+    Function IsZero(x As Double) As Int32
+        Dim izBuf As Buffer(12)
+        Dim izAddr As Integer = 0
+        izAddr = AddressOf(izBuf)
+        Dim izD As Integer = 0
+        izD = FiDecompose(x, izAddr)
+        Dim izExp As Integer = 0
+        izExp = PeekIntAt(izAddr, 4)
+        Dim izMantNZ As Integer = 0
+        izMantNZ = PeekIntAt(izAddr, 8)
+        If izExp = 0 Then
+            If izMantNZ = 0 Then
+                Return 1
+            End If
+        End If
+        Return 0
+    End Function
+End Module

@@ -1,0 +1,468 @@
+' Trigonometry.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Trigonometrische Funktionen" (siehe Conceptual/
+' NovaStandartLibary.docx, Nova.Math Abschnitt 6 - EIGENE Datei pro
+' Funktionsgruppe).
+'
+' x86 SSE2 kennt KEINE Sin/Cos-Instruktion (nur die aeltere x87-FPU hat
+' FSIN/FCOS/FSINCOS - NovaLang hat bisher NUR SSE2-Codegenerierung,
+' keine x87, siehe NOVALANG_SPEC_v0.22.md). Sin/Cos sind deshalb ECHTE,
+' reine NovaLang-Implementierungen per Taylor-Reihe (x - x^3/3! +
+' x^5/5! - ...), unter Ausnutzung der seit v0.22/v0.25/v0.26 vorhandenen
+' Double-/Integer-Arithmetik - KEIN Compiler-Intrinsic noetig.
+'
+' Manuell bis zum x^14/x^15-Glied entrollt (KEINE Schleife): der Nenner
+' (2k)(2k+1) einer Schleifeniteration ist deshalb ein COMPILE-ZEIT-
+' bekanntes Literal statt aus einem Laufzeit-Zaehler gebildet.
+'
+' ARGUMENTBEREICHSREDUKTION (NEU, vorher bewusst offen gelassen - siehe
+' Git-Historie dieser Datei): die Taylor-Reihe allein konvergiert nur fuer
+' |x| bis knapp ueber Pi gut. WrapToPi(x) bringt JEDES x per echter
+' ToDouble(IntExpr)-Bruecke (NovaLang v0.26, NOVALANG_SPEC_v0.26.md) auf
+' den aequivalenten Wert im Bereich (-Pi, Pi] (Rundung von x/2*Pi auf die
+' naechste Ganzzahl N, dann x - N*2*Pi) - DANACH erst greift die
+' Taylor-Reihe (SinCore/CosCore), jetzt fuer BELIEBIGE x korrekt (begrenzt
+' nur durch IEEE-754-Double-Praezision bei sehr grossen |x|, da dort die
+' Subtraktion N*2*Pi selbst ungenau wird - ein bekanntes, inhaerentes
+' Problem jeder Gleitkomma-Bereichsreduktion, kein NovaLang-spezifischer
+' Mangel). Rundung nutzt dieselbe skalierte-Ganzzahl-Floor-Technik wie
+' Math/Rounding.nova (dort als eigene Funktion exportiert; hier als
+' LOKALE Kopie, da NovaLang noch keinen Cross-Library-Funktionsimport auf
+' Quellcode-Ebene kennt - jede .nova-Datei bleibt eigenstaendig
+' kompilierbar, siehe novalang/examples/hello_rounding.nova fuer dasselbe
+' Muster).
+'
+' Baustein 21 (2026-12-05): Tan/Cot/Sec/Csc/Atan/Asin/Acos/Atan2
+' ergaenzt. Atan(x): fuer |x|<=1 per Newton-Verfahren auf
+' tan(y)-x=0 geloest (f'(y)=1+tan(y)^2, Startwert y0=x/Sqrt(1+x^2), 12
+' Iterationen, nutzt die bereits vorhandenen Sin/Cos) - fuer |x|>1 ERST
+' per Atan(x)=+-Pi/2-Atan(1/x) auf |1/x|<=1 reduziert (Newton auf tan
+' direkt divergiert sonst fuer grosse |x|, host-seitig nachgewiesen:
+' OHNE Reduktion lieferte Newton bei x=5 den falschen Wert 32.34 statt
+' 1.3734 - Newton springt auf einen falschen Zweig der periodischen
+' tan-Funktion, wenn der Startwert zu weit vom wahren y entfernt liegt).
+' Asin(x)=Atan(x/Sqrt(1-x^2)) (Sonderfaelle x>=1/x<=-1 direkt auf
+' +-Pi/2), Acos(x)=Pi/2-Asin(x) - beide Standardidentitaeten, die den
+' eigenen Newton-Aufwand nur einmal (in Atan) brauchen. Atan2(y,x)
+' quadrantenrichtig ueber dieselben Identitaeten + Vorzeichenfallunter-
+' scheidung. Tan/Cot/Sec/Csc sind einfache Sin/Cos-Kehrwerte/-Quotienten.
+' TrigFloorInt/TrigIsGE sind lokal duplizierte Kopien der Comparison.nlf-
+' Technik (kein Cross-Modul-Import, wie ueberall in dieser Bibliothek) -
+' noetig, da Atan/Asin/Atan2 echte Double-Vergleiche (|x|<=1, x>=0 usw.)
+' brauchen, die NovaLang nicht direkt kennt. Host-seitig gegen
+' math.atan/asin/acos/atan2/tan ueber einen breiten Testsatz (inkl.
+' |x|>>1, alle vier Quadranten, Randfaelle x=0/x=+-1) geprueft: relativer
+' Fehler durchgehend im Bereich der IEEE-754-Double-Praezisionsgrenze
+' (~1e-15..1e-16) - KEINE Taylor-Reihen-Approximation hier, sondern
+' Newton-Konvergenz bis zur Maschinengenauigkeit.
+'
+' Modul steht GENAU am v0.9-Limit von 16 Functions (NOVALANG_SPEC_v0.9.md)
+' - SinCos (gemeinsame Sin+Cos-Berechnung laut docx) bewusst NICHT
+' aufgenommen: brauchte einen Mehrfach-Rueckgabewert (Tupel/Struct/Out-
+' Parameter), den NovaLang-Functions nicht kennen (jede Function liefert
+' genau einen Wert zurueck) - ehrlich als eigener, spaeterer Baustein
+' zurueckgestellt, kein Function-Zaehler-Workaround.
+'
+' Installiert unter /System/libary/standart/Math/Trigonometry.nlm.
+Module Trigonometry
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' WrapToPi(x): bringt x auf den aequivalenten Winkel im Bereich
+    ' (-Pi, Pi] (Reduktion modulo 2*Pi, Rundung zur naechsten Ganzzahl).
+    Function WrapToPi(x As Double) As Double
+        Dim wTwoPi As Double = 6.283185307179586
+        Dim wQuotient As Double = 0.0
+        wQuotient = x / wTwoPi
+
+        ' Rundung von wQuotient auf die naechste Ganzzahl wN (Floor(q+0.5),
+        ' identisches Verfahren wie Rounding.Round/Rounding.Floor).
+        Dim wShifted As Double = 0.0
+        wShifted = wQuotient + 0.5
+        Dim wIntVal As Integer = 0
+        wIntVal = ToInt(wShifted)
+        Dim wTruncD As Double = 0.0
+        wTruncD = ToDouble(wIntVal)
+        Dim wFrac As Double = 0.0
+        wFrac = wShifted - wTruncD
+        Dim wFracScaled As Double = 0.0
+        wFracScaled = wFrac * 1000000000.0
+        Dim wFracInt As Integer = 0
+        wFracInt = ToInt(wFracScaled)
+        Dim wN As Double = 0.0
+        wN = wTruncD
+        If wFracInt < 0 Then
+            wN = wTruncD - 1.0
+        End If
+
+        ' WICHTIG: NovaLang-DblExpr hat KEINE Operatorprioritaet (strikt
+        ' links nach rechts, siehe NOVALANG_SPEC_v0.22.md) - "x - wN *
+        ' wTwoPi" wuerde als "(x - wN) * wTwoPi" kompilieren, NICHT wie in
+        ' C/Mathematik ueblich als "x - (wN * wTwoPi)". Deshalb Produkt in
+        ' eine eigene Variable vorab berechnen.
+        Dim wNTimesTwoPi As Double = 0.0
+        wNTimesTwoPi = wN * wTwoPi
+        Dim wResult As Double = 0.0
+        wResult = x - wNTimesTwoPi
+        Return wResult
+    End Function
+
+    ' SinCore(x): Taylor-Reihe bis x^15/15! - NUR fuer bereits per
+    ' WrapToPi() reduziertes x (|x| <= Pi) genau. Kein eigener Export,
+    ' bleibt interne Hilfsfunktion von Sin().
+    Function SinCore(x As Double) As Double
+        Dim sinX2 As Double = 0.0
+        sinX2 = x * x
+        Dim sinX3 As Double = 0.0
+        sinX3 = sinX2 * x
+        Dim sinX5 As Double = 0.0
+        sinX5 = sinX3 * sinX2
+        Dim sinX7 As Double = 0.0
+        sinX7 = sinX5 * sinX2
+        Dim sinX9 As Double = 0.0
+        sinX9 = sinX7 * sinX2
+        Dim sinX11 As Double = 0.0
+        sinX11 = sinX9 * sinX2
+        Dim sinX13 As Double = 0.0
+        sinX13 = sinX11 * sinX2
+        Dim sinX15 As Double = 0.0
+        sinX15 = sinX13 * sinX2
+
+        Dim sinTerm3 As Double = 0.0
+        sinTerm3 = sinX3 / 6.0
+        Dim sinTerm5 As Double = 0.0
+        sinTerm5 = sinX5 / 120.0
+        Dim sinTerm7 As Double = 0.0
+        sinTerm7 = sinX7 / 5040.0
+        Dim sinTerm9 As Double = 0.0
+        sinTerm9 = sinX9 / 362880.0
+        Dim sinTerm11 As Double = 0.0
+        sinTerm11 = sinX11 / 39916800.0
+        Dim sinTerm13 As Double = 0.0
+        sinTerm13 = sinX13 / 6227020800.0
+        Dim sinTerm15 As Double = 0.0
+        sinTerm15 = sinX15 / 1307674368000.0
+
+        Dim sinResult As Double = 0.0
+        sinResult = x
+        sinResult = sinResult - sinTerm3
+        sinResult = sinResult + sinTerm5
+        sinResult = sinResult - sinTerm7
+        sinResult = sinResult + sinTerm9
+        sinResult = sinResult - sinTerm11
+        sinResult = sinResult + sinTerm13
+        sinResult = sinResult - sinTerm15
+        Return sinResult
+    End Function
+
+    ' CosCore(x): Taylor-Reihe bis x^14/14! - NUR fuer bereits per
+    ' WrapToPi() reduziertes x (|x| <= Pi) genau. Kein eigener Export,
+    ' bleibt interne Hilfsfunktion von Cos().
+    Function CosCore(x As Double) As Double
+        Dim cosX2 As Double = 0.0
+        cosX2 = x * x
+        Dim cosX4 As Double = 0.0
+        cosX4 = cosX2 * cosX2
+        Dim cosX6 As Double = 0.0
+        cosX6 = cosX4 * cosX2
+        Dim cosX8 As Double = 0.0
+        cosX8 = cosX6 * cosX2
+        Dim cosX10 As Double = 0.0
+        cosX10 = cosX8 * cosX2
+        Dim cosX12 As Double = 0.0
+        cosX12 = cosX10 * cosX2
+        Dim cosX14 As Double = 0.0
+        cosX14 = cosX12 * cosX2
+
+        Dim cosTerm2 As Double = 0.0
+        cosTerm2 = cosX2 / 2.0
+        Dim cosTerm4 As Double = 0.0
+        cosTerm4 = cosX4 / 24.0
+        Dim cosTerm6 As Double = 0.0
+        cosTerm6 = cosX6 / 720.0
+        Dim cosTerm8 As Double = 0.0
+        cosTerm8 = cosX8 / 40320.0
+        Dim cosTerm10 As Double = 0.0
+        cosTerm10 = cosX10 / 3628800.0
+        Dim cosTerm12 As Double = 0.0
+        cosTerm12 = cosX12 / 479001600.0
+        Dim cosTerm14 As Double = 0.0
+        cosTerm14 = cosX14 / 87178291200.0
+
+        Dim cosResult As Double = 1.0
+        cosResult = cosResult - cosTerm2
+        cosResult = cosResult + cosTerm4
+        cosResult = cosResult - cosTerm6
+        cosResult = cosResult + cosTerm8
+        cosResult = cosResult - cosTerm10
+        cosResult = cosResult + cosTerm12
+        cosResult = cosResult - cosTerm14
+        Return cosResult
+    End Function
+
+    ' Sin(x): Sinus fuer BELIEBIGES x (WrapToPi-Bereichsreduktion +
+    ' SinCore-Taylor-Reihe, siehe Dateikopf-Kommentar).
+    Function Sin(x As Double) As Double
+        Dim sinWrapped As Double = 0.0
+        sinWrapped = WrapToPi(x)
+        Dim sinFinal As Double = 0.0
+        sinFinal = SinCore(sinWrapped)
+        Return sinFinal
+    End Function
+
+    ' Cos(x): Kosinus fuer BELIEBIGES x (WrapToPi-Bereichsreduktion +
+    ' CosCore-Taylor-Reihe, siehe Dateikopf-Kommentar).
+    Function Cos(x As Double) As Double
+        Dim cosWrapped As Double = 0.0
+        cosWrapped = WrapToPi(x)
+        Dim cosFinal As Double = 0.0
+        cosFinal = CosCore(cosWrapped)
+        Return cosFinal
+    End Function
+
+    ' TrigFloorInt(x): lokal duplizierter echter Ganzzahl-Floor von x
+    ' (siehe Comparison.nova's FloorInt/Dateikopf-Kommentar).
+    Function TrigFloorInt(x As Double) As Int32
+        Dim tfiIntVal As Integer = 0
+        tfiIntVal = ToInt(x)
+        Dim tfiTruncD As Double = 0.0
+        tfiTruncD = ToDouble(tfiIntVal)
+        Dim tfiFrac As Double = 0.0
+        tfiFrac = x - tfiTruncD
+        Dim tfiFracScaled As Double = 0.0
+        tfiFracScaled = tfiFrac * 1000000000.0
+        Dim tfiFracInt As Integer = 0
+        tfiFracInt = ToInt(tfiFracScaled)
+        If tfiFracInt < 0 Then
+            Return tfiIntVal - 1
+        End If
+        Return tfiIntVal
+    End Function
+
+    ' TrigIsGE(a, b): lokal duplizierte IsGE-Technik aus Comparison.nova.
+    Function TrigIsGE(a As Double, b As Double) As Int32
+        Dim tgeDiff As Double = 0.0
+        tgeDiff = a - b
+        Dim tgeFloor As Integer = 0
+        tgeFloor = TrigFloorInt(tgeDiff)
+        If tgeFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' Atan(x): Arkustangens fuer BELIEBIGES x (siehe Dateikopf-Kommentar
+    ' fuer die Reduktion |x|>1 -> |1/x|<=1 UND die Newton-Begruendung).
+    Function Atan(x As Double) As Double
+        Dim atX2 As Double = 0.0
+        atX2 = x * x
+        Dim atAbsX As Double = 0.0
+        atAbsX = Sqrt(atX2)
+
+        Dim atLe1 As Integer = 0
+        atLe1 = TrigIsGE(1.0, atAbsX)
+
+        Dim atWorkingX As Double = 0.0
+        Dim atReduction As Integer = 0
+        atReduction = 0
+        If atLe1 = 1 Then
+            atWorkingX = x
+        Else
+            atWorkingX = 1.0 / x
+            atReduction = 1
+        End If
+
+        Dim atWx2 As Double = 0.0
+        atWx2 = atWorkingX * atWorkingX
+        Dim atOnePlus As Double = 0.0
+        atOnePlus = 1.0 + atWx2
+        Dim atSqrtOnePlus As Double = 0.0
+        atSqrtOnePlus = Sqrt(atOnePlus)
+        Dim atY As Double = 0.0
+        atY = atWorkingX / atSqrtOnePlus
+
+        Dim atI As Integer = 0
+        atI = 0
+        While atI < 12
+            Dim atS As Double = 0.0
+            atS = Sin(atY)
+            Dim atC As Double = 0.0
+            atC = Cos(atY)
+            Dim atT As Double = 0.0
+            atT = atS / atC
+            Dim atTMinusWx As Double = 0.0
+            atTMinusWx = atT - atWorkingX
+            Dim atT2 As Double = 0.0
+            atT2 = atT * atT
+            Dim atDenom As Double = 0.0
+            atDenom = 1.0 + atT2
+            Dim atStep As Double = 0.0
+            atStep = atTMinusWx / atDenom
+            atY = atY - atStep
+            atI = atI + 1
+        End While
+
+        If atReduction = 0 Then
+            Return atY
+        End If
+
+        Dim atHalfPi As Double = 0.0
+        atHalfPi = 1.5707963267948966
+        Dim atXGE0 As Integer = 0
+        atXGE0 = TrigIsGE(x, 0.0)
+        If atXGE0 = 1 Then
+            Dim atResultPos As Double = 0.0
+            atResultPos = atHalfPi - atY
+            Return atResultPos
+        End If
+        Dim atNegHalfPi As Double = 0.0
+        atNegHalfPi = 0.0 - atHalfPi
+        Dim atResultNeg As Double = 0.0
+        atResultNeg = atNegHalfPi - atY
+        Return atResultNeg
+    End Function
+
+    ' Asin(x): Arkussinus - Asin(x)=Atan(x/Sqrt(1-x^2)), Randfaelle
+    ' x>=1/x<=-1 direkt auf +-Pi/2 (siehe Dateikopf-Kommentar).
+    Function Asin(x As Double) As Double
+        Dim asHalfPi As Double = 0.0
+        asHalfPi = 1.5707963267948966
+
+        Dim asGE1 As Integer = 0
+        asGE1 = TrigIsGE(x, 1.0)
+        If asGE1 = 1 Then
+            Return asHalfPi
+        End If
+
+        Dim asNegOne As Double = 0.0
+        asNegOne = 0.0 - 1.0
+        Dim asLEm1 As Integer = 0
+        asLEm1 = TrigIsGE(asNegOne, x)
+        If asLEm1 = 1 Then
+            Dim asNegHalfPi As Double = 0.0
+            asNegHalfPi = 0.0 - asHalfPi
+            Return asNegHalfPi
+        End If
+
+        Dim asX2 As Double = 0.0
+        asX2 = x * x
+        Dim asOneMinusX2 As Double = 0.0
+        asOneMinusX2 = 1.0 - asX2
+        Dim asDenom As Double = 0.0
+        asDenom = Sqrt(asOneMinusX2)
+        Dim asRatio As Double = 0.0
+        asRatio = x / asDenom
+        Dim asResult As Double = 0.0
+        asResult = Atan(asRatio)
+        Return asResult
+    End Function
+
+    ' Acos(x): Arkuskosinus - Acos(x)=Pi/2-Asin(x).
+    Function Acos(x As Double) As Double
+        Dim acHalfPi As Double = 0.0
+        acHalfPi = 1.5707963267948966
+        Dim acAsin As Double = 0.0
+        acAsin = Asin(x)
+        Dim acResult As Double = 0.0
+        acResult = acHalfPi - acAsin
+        Return acResult
+    End Function
+
+    ' Atan2(y, x): quadrantenrichtiger Arkustangens (siehe Dateikopf-
+    ' Kommentar). a2XIsZero per Integer-Produkt statt verschachteltem
+    ' If (a2XGE und a2XLE sind 0/1-Flags, ihr Produkt ist nur bei BEIDEN
+    ' Bedingungen wahr 1 - vermeidet mehrfach verschachtelte If-Bloecke).
+    Function Atan2(y As Double, x As Double) As Double
+        Dim a2Zero As Double = 0.0
+        a2Zero = 0.0
+        Dim a2XGE As Integer = 0
+        a2XGE = TrigIsGE(x, a2Zero)
+        Dim a2XLE As Integer = 0
+        a2XLE = TrigIsGE(a2Zero, x)
+        Dim a2XIsZero As Integer = 0
+        a2XIsZero = a2XGE * a2XLE
+
+        Dim a2HalfPi As Double = 0.0
+        a2HalfPi = 1.5707963267948966
+
+        If a2XIsZero = 1 Then
+            Dim a2YGE As Integer = 0
+            a2YGE = TrigIsGE(y, a2Zero)
+            Dim a2YLE As Integer = 0
+            a2YLE = TrigIsGE(a2Zero, y)
+            Dim a2YIsZero As Integer = 0
+            a2YIsZero = a2YGE * a2YLE
+            If a2YIsZero = 1 Then
+                Return a2Zero
+            End If
+            If a2YGE = 1 Then
+                Return a2HalfPi
+            End If
+            Dim a2NegHalfPi As Double = 0.0
+            a2NegHalfPi = a2Zero - a2HalfPi
+            Return a2NegHalfPi
+        End If
+
+        Dim a2Ratio As Double = 0.0
+        a2Ratio = y / x
+        Dim a2Atan As Double = 0.0
+        a2Atan = Atan(a2Ratio)
+
+        If a2XGE = 1 Then
+            Return a2Atan
+        End If
+
+        Dim a2YGE2 As Integer = 0
+        a2YGE2 = TrigIsGE(y, a2Zero)
+        Dim a2PiVal As Double = 0.0
+        a2PiVal = 3.14159265358979323846
+        If a2YGE2 = 1 Then
+            Dim a2ResPos As Double = 0.0
+            a2ResPos = a2Atan + a2PiVal
+            Return a2ResPos
+        End If
+        Dim a2ResNeg As Double = 0.0
+        a2ResNeg = a2Atan - a2PiVal
+        Return a2ResNeg
+    End Function
+
+    ' Tan(x): Tangens = Sin(x)/Cos(x).
+    Function Tan(x As Double) As Double
+        Dim tnS As Double = 0.0
+        tnS = Sin(x)
+        Dim tnC As Double = 0.0
+        tnC = Cos(x)
+        Dim tnResult As Double = 0.0
+        tnResult = tnS / tnC
+        Return tnResult
+    End Function
+
+    ' Cot(x): Kotangens = Cos(x)/Sin(x).
+    Function Cot(x As Double) As Double
+        Dim ctS As Double = 0.0
+        ctS = Sin(x)
+        Dim ctC As Double = 0.0
+        ctC = Cos(x)
+        Dim ctResult As Double = 0.0
+        ctResult = ctC / ctS
+        Return ctResult
+    End Function
+
+    ' Sec(x): Sekans = 1/Cos(x).
+    Function Sec(x As Double) As Double
+        Dim scC As Double = 0.0
+        scC = Cos(x)
+        Dim scResult As Double = 0.0
+        scResult = 1.0 / scC
+        Return scResult
+    End Function
+
+    ' Csc(x): Kosekans = 1/Sin(x).
+    Function Csc(x As Double) As Double
+        Dim csS As Double = 0.0
+        csS = Sin(x)
+        Dim csResult As Double = 0.0
+        csResult = 1.0 / csS
+        Return csResult
+    End Function
+End Module

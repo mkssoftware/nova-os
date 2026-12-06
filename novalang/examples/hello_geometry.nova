@@ -1,0 +1,279 @@
+' hello_geometry.nova - Beweisprogramm fuer Math/Geometry.nlf Baustein 20
+' (Distance2D/Distance3D/DistanceSquared/CircleArea/CircleCircumference/
+' TriangleArea/RectangleArea/SphereVolume/SphereSurface/CylinderVolume/
+' ConeVolume/PointInRectangle/PointInCircle). Dupliziert die Funktionen
+' lokal (wie alle bisherigen hello_*-Beweisprogramme), da NovaOS Boot-
+' Selbsttests noch KEINEN Cross-Modul-Import der echten Bibliotheksdatei
+' ausfuehren (siehe project_nova_stdlib_mandate.md).
+'
+' Host-seitig gegen Python verifiziert (EXAKTE Formeln, keine
+' Approximation - nur Sqrt ist Hardware-sqrtsd):
+'   Distance2D(0,0,3,4) = 5
+'   Distance3D(0,0,0,1,2,2) = 3
+'   DistanceSquared(0,0,3,4) = 25
+'   CircleArea(2) ~= 12.566
+'   RectangleArea(5,6) = 30
+'   SphereVolume(3) ~= 113.097
+'   PointInRectangle(5,5, 0,0,10,10) = wahr, (15,5, 0,0,10,10) = falsch
+'   PointInCircle(1,1, 0,0,2) = wahr, (5,5, 0,0,2) = falsch
+Module HelloGeometry
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim d2 As Double = 0.0
+        d2 = Distance2D(0.0, 0.0, 3.0, 4.0)
+        Dim d2Int As Integer = 0
+        d2Int = ToInt(d2 * 1000.0)
+        If d2Int < 4999 Then
+            ok = 0
+            Console.WriteLine("DIAG: Distance2D too low")
+        End If
+        If d2Int > 5001 Then
+            ok = 0
+            Console.WriteLine("DIAG: Distance2D too high")
+        End If
+
+        Dim d3 As Double = 0.0
+        d3 = Distance3D(0.0, 0.0, 0.0, 1.0, 2.0, 2.0)
+        Dim d3Int As Integer = 0
+        d3Int = ToInt(d3 * 1000.0)
+        If d3Int < 2999 Then
+            ok = 0
+            Console.WriteLine("DIAG: Distance3D too low")
+        End If
+        If d3Int > 3001 Then
+            ok = 0
+            Console.WriteLine("DIAG: Distance3D too high")
+        End If
+
+        Dim dsq As Double = 0.0
+        dsq = DistanceSquared(0.0, 0.0, 3.0, 4.0)
+        Dim dsqInt As Integer = 0
+        dsqInt = ToInt(dsq)
+        If dsqInt < 24 Then
+            ok = 0
+            Console.WriteLine("DIAG: DistanceSquared too low")
+        End If
+        If dsqInt > 26 Then
+            ok = 0
+            Console.WriteLine("DIAG: DistanceSquared too high")
+        End If
+
+        Dim ca As Double = 0.0
+        ca = CircleArea(2.0)
+        Dim caInt As Integer = 0
+        caInt = ToInt(ca * 1000.0)
+        If caInt < 12565 Then
+            ok = 0
+            Console.WriteLine("DIAG: CircleArea too low")
+        End If
+        If caInt > 12568 Then
+            ok = 0
+            Console.WriteLine("DIAG: CircleArea too high")
+        End If
+
+        Dim ra As Double = 0.0
+        ra = RectangleArea(5.0, 6.0)
+        Dim raInt As Integer = 0
+        raInt = ToInt(ra)
+        If raInt < 29 Then
+            ok = 0
+            Console.WriteLine("DIAG: RectangleArea too low")
+        End If
+        If raInt > 31 Then
+            ok = 0
+            Console.WriteLine("DIAG: RectangleArea too high")
+        End If
+
+        Dim sv As Double = 0.0
+        sv = SphereVolume(3.0)
+        Dim svInt As Integer = 0
+        svInt = ToInt(sv * 1000.0)
+        If svInt < 113096 Then
+            ok = 0
+            Console.WriteLine("DIAG: SphereVolume too low")
+        End If
+        If svInt > 113099 Then
+            ok = 0
+            Console.WriteLine("DIAG: SphereVolume too high")
+        End If
+
+        Dim pir1 As Integer = 0
+        pir1 = PointInRectangle(5.0, 5.0, 0.0, 0.0, 10.0, 10.0)
+        If pir1 <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInRectangle(inside) wrong")
+        End If
+
+        Dim pir2 As Integer = 0
+        pir2 = PointInRectangle(15.0, 5.0, 0.0, 0.0, 10.0, 10.0)
+        If pir2 <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInRectangle(outside) wrong")
+        End If
+
+        Dim pic1 As Integer = 0
+        pic1 = PointInCircle(1.0, 1.0, 0.0, 0.0, 2.0)
+        If pic1 <> 1 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInCircle(inside) wrong")
+        End If
+
+        Dim pic2 As Integer = 0
+        pic2 = PointInCircle(5.0, 5.0, 0.0, 0.0, 2.0)
+        If pic2 <> 0 Then
+            ok = 0
+            Console.WriteLine("DIAG: PointInCircle(outside) wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("geometry is correct")
+        Else
+            Console.WriteLine("geometry is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function Distance2D(x1 As Double, y1 As Double, x2 As Double, y2 As Double) As Double
+        Dim d2dDx As Double = 0.0
+        d2dDx = x2 - x1
+        Dim d2dDy As Double = 0.0
+        d2dDy = y2 - y1
+        Dim d2dDxSq As Double = 0.0
+        d2dDxSq = d2dDx * d2dDx
+        Dim d2dDySq As Double = 0.0
+        d2dDySq = d2dDy * d2dDy
+        Dim d2dSum As Double = 0.0
+        d2dSum = d2dDxSq + d2dDySq
+        Return Sqrt(d2dSum)
+    End Function
+
+    Function Distance3D(x1 As Double, y1 As Double, z1 As Double, x2 As Double, y2 As Double, z2 As Double) As Double
+        Dim d3dDx As Double = 0.0
+        d3dDx = x2 - x1
+        Dim d3dDy As Double = 0.0
+        d3dDy = y2 - y1
+        Dim d3dDz As Double = 0.0
+        d3dDz = z2 - z1
+        Dim d3dDxSq As Double = 0.0
+        d3dDxSq = d3dDx * d3dDx
+        Dim d3dDySq As Double = 0.0
+        d3dDySq = d3dDy * d3dDy
+        Dim d3dDzSq As Double = 0.0
+        d3dDzSq = d3dDz * d3dDz
+        Dim d3dSum As Double = 0.0
+        d3dSum = d3dDxSq + d3dDySq
+        d3dSum = d3dSum + d3dDzSq
+        Return Sqrt(d3dSum)
+    End Function
+
+    Function DistanceSquared(x1 As Double, y1 As Double, x2 As Double, y2 As Double) As Double
+        Dim dsqDx As Double = 0.0
+        dsqDx = x2 - x1
+        Dim dsqDy As Double = 0.0
+        dsqDy = y2 - y1
+        Dim dsqDxSq As Double = 0.0
+        dsqDxSq = dsqDx * dsqDx
+        Dim dsqDySq As Double = 0.0
+        dsqDySq = dsqDy * dsqDy
+        Dim dsqResult As Double = 0.0
+        dsqResult = dsqDxSq + dsqDySq
+        Return dsqResult
+    End Function
+
+    Function CircleArea(r As Double) As Double
+        Dim caPi As Double = 0.0
+        caPi = 3.14159265358979323846
+        Dim caRSq As Double = 0.0
+        caRSq = r * r
+        Dim caResult As Double = 0.0
+        caResult = caPi * caRSq
+        Return caResult
+    End Function
+
+    Function RectangleArea(width As Double, height As Double) As Double
+        Return width * height
+    End Function
+
+    Function SphereVolume(r As Double) As Double
+        Dim svPi As Double = 0.0
+        svPi = 3.14159265358979323846
+        Dim svRCube As Double = 0.0
+        svRCube = r * r
+        svRCube = svRCube * r
+        Dim svResult As Double = 0.0
+        svResult = svPi * svRCube
+        Dim svFourThirds As Double = 0.0
+        svFourThirds = 4.0 / 3.0
+        svResult = svResult * svFourThirds
+        Return svResult
+    End Function
+
+    Function GeomFloorInt(x As Double) As Int32
+        Dim gfiIntVal As Integer = 0
+        gfiIntVal = ToInt(x)
+        Dim gfiTruncD As Double = 0.0
+        gfiTruncD = ToDouble(gfiIntVal)
+        Dim gfiFrac As Double = 0.0
+        gfiFrac = x - gfiTruncD
+        Dim gfiFracScaled As Double = 0.0
+        gfiFracScaled = gfiFrac * 1000000000.0
+        Dim gfiFracInt As Integer = 0
+        gfiFracInt = ToInt(gfiFracScaled)
+        If gfiFracInt < 0 Then
+            Return gfiIntVal - 1
+        End If
+        Return gfiIntVal
+    End Function
+
+    Function GeomIsGE(a As Double, b As Double) As Int32
+        Dim gigDiff As Double = 0.0
+        gigDiff = a - b
+        Dim gigFloor As Integer = 0
+        gigFloor = GeomFloorInt(gigDiff)
+        If gigFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    Function PointInRectangle(px As Double, py As Double, rx As Double, ry As Double, rw As Double, rh As Double) As Int32
+        Dim pirRight As Double = 0.0
+        pirRight = rx + rw
+        Dim pirBottom As Double = 0.0
+        pirBottom = ry + rh
+
+        Dim pirGeLeft As Integer = 0
+        pirGeLeft = GeomIsGE(px, rx)
+        If pirGeLeft = 0 Then
+            Return 0
+        End If
+        Dim pirLeRight As Integer = 0
+        pirLeRight = GeomIsGE(pirRight, px)
+        If pirLeRight = 0 Then
+            Return 0
+        End If
+        Dim pirGeTop As Integer = 0
+        pirGeTop = GeomIsGE(py, ry)
+        If pirGeTop = 0 Then
+            Return 0
+        End If
+        Dim pirLeBottom As Integer = 0
+        pirLeBottom = GeomIsGE(pirBottom, py)
+        If pirLeBottom = 0 Then
+            Return 0
+        End If
+        Return 1
+    End Function
+
+    Function PointInCircle(px As Double, py As Double, cx As Double, cy As Double, r As Double) As Int32
+        Dim picDistSq As Double = 0.0
+        picDistSq = DistanceSquared(px, py, cx, cy)
+        Dim picRSq As Double = 0.0
+        picRSq = r * r
+        Dim picResult As Integer = 0
+        picResult = GeomIsGE(picRSq, picDistSq)
+        Return picResult
+    End Function
+End Module

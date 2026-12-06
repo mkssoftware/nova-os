@@ -1,0 +1,172 @@
+' Basic.nova - Nova Standard Library, Kategorie "Math", Funktionsgruppe
+' "Grundlegende Funktionen" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 2 - EIGENE Datei pro Funktionsgruppe statt einer
+' grossen Math.nlf, siehe Auftrag Abschnitt 6).
+'
+' NEUER Auftrag "Nova Standard Library" (2026-11-28) - installiert unter
+' /System/libary/standart/Math/Basic.nlm (siehe scripts/build-nova-
+' stdlib.ps1), BEWUSST GETRENNT vom frueheren, bereits abgeschlossenen
+' "NovaLang Standard Library"-Auftrag (toolchain/stdlib/src/Math/Math.nova,
+' installiert unter /System/Libraries/NovaLang/Math.nlm - ANDERER Pfad,
+' NICHT verwechseln).
+'
+' Nur Functions, die mit der AKTUELL vorhandenen NovaLang-Sprache
+' (Integer-Parameter/Int32-Rueckgabe, Vergleiche, If) ehrlich umsetzbar
+' sind. Mod/IsEven/IsOdd wurden urspruenglich zurueckgestellt (fehlende
+' Ganzzahl-Division), sind aber seit NovaLang v0.25 (siehe
+' NOVALANG_SPEC_v0.25.md, echtes idiv/cdq) jetzt MACHBAR und unten
+' ergaenzt.
+'
+' DivRem/Swap (Baustein 24, 2026-12-05): urspruenglich zurueckgestellt, weil
+' beide einen zweiten "Ausgabe"-Wert brauchen (Rest bzw. die vertauschten
+' Werte) und NovaLang weder Mehrfachrueckgabewerte noch By-Reference-
+' Parameter kennt. Seit NovaLang v0.27 (PeekIntAt/PokeIntAt auf einer
+' beliebigen Laufzeit-Adresse, siehe NOVALANG_SPEC_v0.27.md) laesst sich das
+' durch vom Aufrufer bereitgestellte Ausgabepuffer-/Wertadressen nachbilden
+' - jetzt unten ergaenzt.
+Module Basic
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Abs(x): liefert den Betrag von x.
+    Function Abs(x As Integer) As Int32
+        If x < 0 Then
+            Return -x
+        End If
+        Return x
+    End Function
+
+    ' Min(a, b): liefert den kleineren der beiden Werte.
+    Function Min(a As Integer, b As Integer) As Int32
+        If a < b Then
+            Return a
+        End If
+        Return b
+    End Function
+
+    ' Max(a, b): liefert den groesseren der beiden Werte.
+    Function Max(a As Integer, b As Integer) As Int32
+        If a > b Then
+            Return a
+        End If
+        Return b
+    End Function
+
+    ' Clamp(x, lo, hi): begrenzt x auf den Bereich [lo, hi].
+    Function Clamp(x As Integer, lo As Integer, hi As Integer) As Int32
+        If x < lo Then
+            Return lo
+        End If
+        If x > hi Then
+            Return hi
+        End If
+        Return x
+    End Function
+
+    ' Sign(x): liefert -1, 0 oder 1 je nach Vorzeichen von x.
+    Function Sign(x As Integer) As Int32
+        If x > 0 Then
+            Return 1
+        End If
+        If x < 0 Then
+            Return -1
+        End If
+        Return 0
+    End Function
+
+    ' Negate(x): kehrt das Vorzeichen von x um.
+    Function Negate(x As Integer) As Int32
+        Return -x
+    End Function
+
+    ' CopySign(magnitude, signSource): liefert den Betrag von magnitude
+    ' mit dem Vorzeichen von signSource.
+    Function CopySign(magnitude As Integer, signSource As Integer) As Int32
+        Dim mag As Integer = 0
+        mag = Abs(magnitude)
+        If signSource < 0 Then
+            Return -mag
+        End If
+        Return mag
+    End Function
+
+    ' Difference(a, b): absoluter Abstand zweier Zahlen.
+    Function Difference(a As Integer, b As Integer) As Int32
+        Dim diff As Integer = 0
+        diff = a - b
+        Dim result As Integer = 0
+        result = Abs(diff)
+        Return result
+    End Function
+
+    ' IsBetween(x, lo, hi): 1 wenn lo <= x <= hi, sonst 0.
+    Function IsBetween(x As Integer, lo As Integer, hi As Integer) As Int32
+        If x < lo Then
+            Return 0
+        End If
+        If x > hi Then
+            Return 0
+        End If
+        Return 1
+    End Function
+
+    ' Mod(a, b): mathematischer Modulo bei POSITIVEM Divisor (Ergebnis
+    ' immer >= 0, anders als der rohe "%"-Operator, der das Vorzeichen
+    ' des Dividenden uebernimmt, siehe NOVALANG_SPEC_v0.25.md).
+    Function Mod(a As Integer, b As Integer) As Int32
+        Dim modR As Integer = 0
+        modR = a % b
+        If modR < 0 Then
+            modR = modR + b
+        End If
+        Return modR
+    End Function
+
+    ' IsEven(n): prueft, ob n eine gerade Zahl ist.
+    Function IsEven(n As Integer) As Int32
+        Dim evenR As Integer = 0
+        evenR = n % 2
+        If evenR = 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' IsOdd(n): prueft, ob n eine ungerade Zahl ist.
+    Function IsOdd(n As Integer) As Int32
+        Dim oddR As Integer = 0
+        oddR = n % 2
+        If oddR <> 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' DivRem(a, b, remAddr): liefert den Quotienten als Rueckgabewert und
+    ' schreibt den Rest (a % b, Vorzeichen folgt dem Dividenden a - wie der
+    ' rohe NovaLang "%"-Operator, NICHT wie das mathematische Mod() oben)
+    ' per PokeIntAt an remAddr+0.
+    Function DivRem(a As Integer, b As Integer, remAddr As Integer) As Int32
+        Dim drQ As Integer = 0
+        drQ = a / b
+        Dim drR As Integer = 0
+        drR = a % b
+        PokeIntAt(remAddr, 0, drR)
+        Return drQ
+    End Function
+
+    ' Swap(addrA, addrB): vertauscht die beiden Integer-Werte an den
+    ' Laufzeitadressen addrA/addrB (je per AddressOf(buf) des Aufrufers
+    ' gewonnen - NovaLang kennt kein By-Reference, die Adresse ist der
+    ' Ersatz dafuer).
+    Function Swap(addrA As Integer, addrB As Integer) As Int32
+        Dim swVa As Integer = 0
+        swVa = PeekIntAt(addrA, 0)
+        Dim swVb As Integer = 0
+        swVb = PeekIntAt(addrB, 0)
+        PokeIntAt(addrA, 0, swVb)
+        PokeIntAt(addrB, 0, swVa)
+        Return 0
+    End Function
+End Module

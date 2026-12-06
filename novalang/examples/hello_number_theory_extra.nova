@@ -1,0 +1,115 @@
+' hello_number_theory_extra.nova - Beweisprogramm fuer NumberTheory.nlf
+' Baustein 29: Binomial/Permutation/NextPrime. Dupliziert die Functions
+' lokal (wie alle bisherigen hello_*-Beweisprogramme), da NovaOS
+' Boot-Selbsttests noch KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig gegen Pythons math.comb/math.perm verifiziert:
+' Binomial(10,3)=120, Binomial(20,10)=184756, Permutation(10,3)=720,
+' NextPrime(10)=11, NextPrime(17)=19, NextPrime(1)=2.
+Module HelloNumberTheoryExtra
+    Function Main() As Int32
+        Dim ok As Integer = 1
+        Dim r As Integer = 0
+
+        r = Binomial(10, 3)
+        If r <> 120 Then
+            ok = 0
+            Console.WriteLine("DIAG: Binomial(10,3) wrong")
+        End If
+        r = Binomial(20, 10)
+        If r <> 184756 Then
+            ok = 0
+            Console.WriteLine("DIAG: Binomial(20,10) wrong")
+        End If
+
+        r = Permutation(10, 3)
+        If r <> 720 Then
+            ok = 0
+            Console.WriteLine("DIAG: Permutation(10,3) wrong")
+        End If
+
+        r = NextPrime(10)
+        If r <> 11 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextPrime(10) wrong")
+        End If
+        r = NextPrime(17)
+        If r <> 19 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextPrime(17) wrong")
+        End If
+        r = NextPrime(1)
+        If r <> 2 Then
+            ok = 0
+            Console.WriteLine("DIAG: NextPrime(1) wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("number theory extra is correct")
+        Else
+            Console.WriteLine("number theory extra is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function IsPrime(n As Integer) As Int32
+        If n < 2 Then
+            Return 0
+        End If
+        Dim primeI As Integer = 2
+        primeI = 2
+        Dim primeR As Integer = 0
+        While primeI < n
+            primeR = n % primeI
+            If primeR = 0 Then
+                Return 0
+            End If
+            primeI = primeI + 1
+        End While
+        Return 1
+    End Function
+
+    Function Binomial(n As Integer, k As Integer) As Int32
+        Dim binResult As Integer = 1
+        binResult = 1
+        Dim binI As Integer = 1
+        binI = 1
+        While binI <= k
+            Dim binNMinusK As Integer = 0
+            binNMinusK = n - k
+            Dim binFactor As Integer = 0
+            binFactor = binNMinusK + binI
+            binResult = binResult * binFactor
+            binResult = binResult / binI
+            binI = binI + 1
+        End While
+        Return binResult
+    End Function
+
+    Function Permutation(n As Integer, k As Integer) As Int32
+        Dim permResult As Integer = 1
+        permResult = 1
+        Dim permI As Integer = 0
+        permI = 0
+        While permI < k
+            Dim permFactor As Integer = 0
+            permFactor = n - permI
+            permResult = permResult * permFactor
+            permI = permI + 1
+        End While
+        Return permResult
+    End Function
+
+    Function NextPrime(n As Integer) As Int32
+        Dim npCandidate As Integer = 0
+        npCandidate = n + 1
+        Dim npFound As Integer = 0
+        npFound = IsPrime(npCandidate)
+        While npFound = 0
+            npCandidate = npCandidate + 1
+            npFound = IsPrime(npCandidate)
+        End While
+        Return npCandidate
+    End Function
+End Module

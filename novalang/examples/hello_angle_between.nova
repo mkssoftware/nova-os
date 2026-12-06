@@ -1,0 +1,387 @@
+' hello_angle_between.nova - Beweisprogramm fuer Math/GeometryAngles.nlf
+' Baustein 22 (AngleBetween). Dupliziert die Funktionen lokal (wie alle
+' bisherigen hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch
+' KEINEN Cross-Modul-Import der echten Bibliotheksdatei ausfuehren
+' (siehe project_nova_stdlib_mandate.md).
+'
+' Host-seitig gegen Python math.acos(dot/(|a|*|b|)) verifiziert:
+'   AngleBetween(1,0, 0,1)  ~= 1.5707963268 (Pi/2, rechter Winkel)
+'   AngleBetween(1,0, -1,0) ~= 3.1415926536 (Pi, entgegengesetzt)
+'   AngleBetween(3,4, 4,3)  ~= 0.2837941092
+Module HelloAngleBetween
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim r1 As Double = 0.0
+        r1 = AngleBetween(1.0, 0.0, 0.0, 1.0)
+        Dim r1Int As Integer = 0
+        r1Int = ToInt(r1 * 10000.0)
+        If r1Int < 15706 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(1,0,0,1) too low")
+        End If
+        If r1Int > 15710 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(1,0,0,1) too high")
+        End If
+
+        Dim bx2 As Double = 0.0
+        bx2 = 0.0 - 1.0
+        Dim r2 As Double = 0.0
+        r2 = AngleBetween(1.0, 0.0, bx2, 0.0)
+        Dim r2Int As Integer = 0
+        r2Int = ToInt(r2 * 10000.0)
+        If r2Int < 31413 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(1,0,-1,0) too low")
+        End If
+        If r2Int > 31417 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(1,0,-1,0) too high")
+        End If
+
+        Dim r3 As Double = 0.0
+        r3 = AngleBetween(3.0, 4.0, 4.0, 3.0)
+        Dim r3Int As Integer = 0
+        r3Int = ToInt(r3 * 10000.0)
+        If r3Int < 2836 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(3,4,4,3) too low")
+        End If
+        If r3Int > 2840 Then
+            ok = 0
+            Console.WriteLine("DIAG: AngleBetween(3,4,4,3) too high")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("angle between is correct")
+        Else
+            Console.WriteLine("angle between is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function GaFloorInt(x As Double) As Int32
+        Dim gfiIntVal As Integer = 0
+        gfiIntVal = ToInt(x)
+        Dim gfiTruncD As Double = 0.0
+        gfiTruncD = ToDouble(gfiIntVal)
+        Dim gfiFrac As Double = 0.0
+        gfiFrac = x - gfiTruncD
+        Dim gfiFracScaled As Double = 0.0
+        gfiFracScaled = gfiFrac * 1000000000.0
+        Dim gfiFracInt As Integer = 0
+        gfiFracInt = ToInt(gfiFracScaled)
+        If gfiFracInt < 0 Then
+            Return gfiIntVal - 1
+        End If
+        Return gfiIntVal
+    End Function
+
+    Function GaIsGE(a As Double, b As Double) As Int32
+        Dim gigDiff As Double = 0.0
+        gigDiff = a - b
+        Dim gigFloor As Integer = 0
+        gigFloor = GaFloorInt(gigDiff)
+        If gigFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    Function WrapToPi(x As Double) As Double
+        Dim wTwoPi As Double = 6.283185307179586
+        Dim wQuotient As Double = 0.0
+        wQuotient = x / wTwoPi
+        Dim wShifted As Double = 0.0
+        wShifted = wQuotient + 0.5
+        Dim wIntVal As Integer = 0
+        wIntVal = ToInt(wShifted)
+        Dim wTruncD As Double = 0.0
+        wTruncD = ToDouble(wIntVal)
+        Dim wFrac As Double = 0.0
+        wFrac = wShifted - wTruncD
+        Dim wFracScaled As Double = 0.0
+        wFracScaled = wFrac * 1000000000.0
+        Dim wFracInt As Integer = 0
+        wFracInt = ToInt(wFracScaled)
+        Dim wN As Double = 0.0
+        wN = wTruncD
+        If wFracInt < 0 Then
+            wN = wTruncD - 1.0
+        End If
+        Dim wNTimesTwoPi As Double = 0.0
+        wNTimesTwoPi = wN * wTwoPi
+        Dim wResult As Double = 0.0
+        wResult = x - wNTimesTwoPi
+        Return wResult
+    End Function
+
+    Function SinCore(x As Double) As Double
+        Dim sinX2 As Double = 0.0
+        sinX2 = x * x
+        Dim sinX3 As Double = 0.0
+        sinX3 = sinX2 * x
+        Dim sinX5 As Double = 0.0
+        sinX5 = sinX3 * sinX2
+        Dim sinX7 As Double = 0.0
+        sinX7 = sinX5 * sinX2
+        Dim sinX9 As Double = 0.0
+        sinX9 = sinX7 * sinX2
+        Dim sinX11 As Double = 0.0
+        sinX11 = sinX9 * sinX2
+        Dim sinX13 As Double = 0.0
+        sinX13 = sinX11 * sinX2
+        Dim sinX15 As Double = 0.0
+        sinX15 = sinX13 * sinX2
+        Dim sinTerm3 As Double = 0.0
+        sinTerm3 = sinX3 / 6.0
+        Dim sinTerm5 As Double = 0.0
+        sinTerm5 = sinX5 / 120.0
+        Dim sinTerm7 As Double = 0.0
+        sinTerm7 = sinX7 / 5040.0
+        Dim sinTerm9 As Double = 0.0
+        sinTerm9 = sinX9 / 362880.0
+        Dim sinTerm11 As Double = 0.0
+        sinTerm11 = sinX11 / 39916800.0
+        Dim sinTerm13 As Double = 0.0
+        sinTerm13 = sinX13 / 6227020800.0
+        Dim sinTerm15 As Double = 0.0
+        sinTerm15 = sinX15 / 1307674368000.0
+        Dim sinResult As Double = 0.0
+        sinResult = x
+        sinResult = sinResult - sinTerm3
+        sinResult = sinResult + sinTerm5
+        sinResult = sinResult - sinTerm7
+        sinResult = sinResult + sinTerm9
+        sinResult = sinResult - sinTerm11
+        sinResult = sinResult + sinTerm13
+        sinResult = sinResult - sinTerm15
+        Return sinResult
+    End Function
+
+    Function CosCore(x As Double) As Double
+        Dim cosX2 As Double = 0.0
+        cosX2 = x * x
+        Dim cosX4 As Double = 0.0
+        cosX4 = cosX2 * cosX2
+        Dim cosX6 As Double = 0.0
+        cosX6 = cosX4 * cosX2
+        Dim cosX8 As Double = 0.0
+        cosX8 = cosX6 * cosX2
+        Dim cosX10 As Double = 0.0
+        cosX10 = cosX8 * cosX2
+        Dim cosX12 As Double = 0.0
+        cosX12 = cosX10 * cosX2
+        Dim cosX14 As Double = 0.0
+        cosX14 = cosX12 * cosX2
+        Dim cosTerm2 As Double = 0.0
+        cosTerm2 = cosX2 / 2.0
+        Dim cosTerm4 As Double = 0.0
+        cosTerm4 = cosX4 / 24.0
+        Dim cosTerm6 As Double = 0.0
+        cosTerm6 = cosX6 / 720.0
+        Dim cosTerm8 As Double = 0.0
+        cosTerm8 = cosX8 / 40320.0
+        Dim cosTerm10 As Double = 0.0
+        cosTerm10 = cosX10 / 3628800.0
+        Dim cosTerm12 As Double = 0.0
+        cosTerm12 = cosX12 / 479001600.0
+        Dim cosTerm14 As Double = 0.0
+        cosTerm14 = cosX14 / 87178291200.0
+        Dim cosResult As Double = 1.0
+        cosResult = cosResult - cosTerm2
+        cosResult = cosResult + cosTerm4
+        cosResult = cosResult - cosTerm6
+        cosResult = cosResult + cosTerm8
+        cosResult = cosResult - cosTerm10
+        cosResult = cosResult + cosTerm12
+        cosResult = cosResult - cosTerm14
+        Return cosResult
+    End Function
+
+    Function Sin(x As Double) As Double
+        Dim sinWrapped As Double = 0.0
+        sinWrapped = WrapToPi(x)
+        Dim sinFinal As Double = 0.0
+        sinFinal = SinCore(sinWrapped)
+        Return sinFinal
+    End Function
+
+    Function Cos(x As Double) As Double
+        Dim cosWrapped As Double = 0.0
+        cosWrapped = WrapToPi(x)
+        Dim cosFinal As Double = 0.0
+        cosFinal = CosCore(cosWrapped)
+        Return cosFinal
+    End Function
+
+    Function GaAtan(x As Double) As Double
+        Dim gatX2 As Double = 0.0
+        gatX2 = x * x
+        Dim gatAbsX As Double = 0.0
+        gatAbsX = Sqrt(gatX2)
+        Dim gatLe1 As Integer = 0
+        gatLe1 = GaIsGE(1.0, gatAbsX)
+        Dim gatWorkingX As Double = 0.0
+        Dim gatReduction As Integer = 0
+        gatReduction = 0
+        If gatLe1 = 1 Then
+            gatWorkingX = x
+        Else
+            gatWorkingX = 1.0 / x
+            gatReduction = 1
+        End If
+        Dim gatWx2 As Double = 0.0
+        gatWx2 = gatWorkingX * gatWorkingX
+        Dim gatOnePlus As Double = 0.0
+        gatOnePlus = 1.0 + gatWx2
+        Dim gatSqrtOnePlus As Double = 0.0
+        gatSqrtOnePlus = Sqrt(gatOnePlus)
+        Dim gatY As Double = 0.0
+        gatY = gatWorkingX / gatSqrtOnePlus
+        Dim gatI As Integer = 0
+        gatI = 0
+        While gatI < 12
+            Dim gatS As Double = 0.0
+            gatS = Sin(gatY)
+            Dim gatC As Double = 0.0
+            gatC = Cos(gatY)
+            Dim gatT As Double = 0.0
+            gatT = gatS / gatC
+            Dim gatTMinusWx As Double = 0.0
+            gatTMinusWx = gatT - gatWorkingX
+            Dim gatT2 As Double = 0.0
+            gatT2 = gatT * gatT
+            Dim gatDenom As Double = 0.0
+            gatDenom = 1.0 + gatT2
+            Dim gatStep As Double = 0.0
+            gatStep = gatTMinusWx / gatDenom
+            gatY = gatY - gatStep
+            gatI = gatI + 1
+        End While
+        If gatReduction = 0 Then
+            Return gatY
+        End If
+        Dim gatHalfPi As Double = 0.0
+        gatHalfPi = 1.5707963267948966
+        Dim gatXGE0 As Integer = 0
+        gatXGE0 = GaIsGE(x, 0.0)
+        If gatXGE0 = 1 Then
+            Dim gatResultPos As Double = 0.0
+            gatResultPos = gatHalfPi - gatY
+            Return gatResultPos
+        End If
+        Dim gatNegHalfPi As Double = 0.0
+        gatNegHalfPi = 0.0 - gatHalfPi
+        Dim gatResultNeg As Double = 0.0
+        gatResultNeg = gatNegHalfPi - gatY
+        Return gatResultNeg
+    End Function
+
+    Function GaAtan2(y As Double, x As Double) As Double
+        Dim gaZero As Double = 0.0
+        gaZero = 0.0
+        Dim gaXGE As Integer = 0
+        gaXGE = GaIsGE(x, gaZero)
+        Dim gaXLE As Integer = 0
+        gaXLE = GaIsGE(gaZero, x)
+        Dim gaXIsZero As Integer = 0
+        gaXIsZero = gaXGE * gaXLE
+        Dim gaHalfPi As Double = 0.0
+        gaHalfPi = 1.5707963267948966
+        If gaXIsZero = 1 Then
+            Dim gaYGE As Integer = 0
+            gaYGE = GaIsGE(y, gaZero)
+            Dim gaYLE As Integer = 0
+            gaYLE = GaIsGE(gaZero, y)
+            Dim gaYIsZero As Integer = 0
+            gaYIsZero = gaYGE * gaYLE
+            If gaYIsZero = 1 Then
+                Return gaZero
+            End If
+            If gaYGE = 1 Then
+                Return gaHalfPi
+            End If
+            Dim gaNegHalfPi As Double = 0.0
+            gaNegHalfPi = gaZero - gaHalfPi
+            Return gaNegHalfPi
+        End If
+        Dim gaRatio As Double = 0.0
+        gaRatio = y / x
+        Dim gaAtan As Double = 0.0
+        gaAtan = GaAtan(gaRatio)
+        If gaXGE = 1 Then
+            Return gaAtan
+        End If
+        Dim gaYGE2 As Integer = 0
+        gaYGE2 = GaIsGE(y, gaZero)
+        Dim gaPiVal As Double = 0.0
+        gaPiVal = 3.14159265358979323846
+        If gaYGE2 = 1 Then
+            Dim gaResPos As Double = 0.0
+            gaResPos = gaAtan + gaPiVal
+            Return gaResPos
+        End If
+        Dim gaResNeg As Double = 0.0
+        gaResNeg = gaAtan - gaPiVal
+        Return gaResNeg
+    End Function
+
+    Function AngleBetween(ax As Double, ay As Double, bx As Double, by As Double) As Double
+        Dim abDot As Double = 0.0
+        Dim abDotX As Double = 0.0
+        abDotX = ax * bx
+        Dim abDotY As Double = 0.0
+        abDotY = ay * by
+        abDot = abDotX + abDotY
+
+        Dim abMagASq As Double = 0.0
+        Dim abAxSq As Double = 0.0
+        abAxSq = ax * ax
+        Dim abAySq As Double = 0.0
+        abAySq = ay * ay
+        abMagASq = abAxSq + abAySq
+        Dim abMagA As Double = 0.0
+        abMagA = Sqrt(abMagASq)
+
+        Dim abMagBSq As Double = 0.0
+        Dim abBxSq As Double = 0.0
+        abBxSq = bx * bx
+        Dim abBySq As Double = 0.0
+        abBySq = by * by
+        abMagBSq = abBxSq + abBySq
+        Dim abMagB As Double = 0.0
+        abMagB = Sqrt(abMagBSq)
+
+        Dim abMagProd As Double = 0.0
+        abMagProd = abMagA * abMagB
+        Dim abCosTheta As Double = 0.0
+        abCosTheta = abDot / abMagProd
+
+        Dim abGE1 As Integer = 0
+        abGE1 = GaIsGE(abCosTheta, 1.0)
+        If abGE1 = 1 Then
+            abCosTheta = 1.0
+        End If
+        Dim abNegOne As Double = 0.0
+        abNegOne = 0.0 - 1.0
+        Dim abLEm1 As Integer = 0
+        abLEm1 = GaIsGE(abNegOne, abCosTheta)
+        If abLEm1 = 1 Then
+            abCosTheta = abNegOne
+        End If
+
+        Dim abCosSq As Double = 0.0
+        abCosSq = abCosTheta * abCosTheta
+        Dim abOneMinusCosSq As Double = 0.0
+        abOneMinusCosSq = 1.0 - abCosSq
+        Dim abSinTheta As Double = 0.0
+        abSinTheta = Sqrt(abOneMinusCosSq)
+
+        Dim abResult As Double = 0.0
+        abResult = GaAtan2(abSinTheta, abCosTheta)
+        Return abResult
+    End Function
+End Module

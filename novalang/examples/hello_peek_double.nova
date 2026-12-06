@@ -1,0 +1,77 @@
+' hello_peek_double.nova - Beweisprogramm fuer NovaLang v0.27
+' (PeekDouble/PokeDouble/PeekIntAt/PokeIntAt/PeekDoubleAt/PokeDoubleAt,
+' siehe NOVALANG_SPEC_v0.27.md). Host-Compiler-Test, NICHT fuer den
+' Kernel-Boot gedacht (reiner Sprachfeature-Beweis).
+Module HelloPeekDouble
+    Function Main() As Int32
+        Dim scratch As Buffer(16)
+        Dim arr As Buffer(24)
+        Dim ok As Integer = 1
+
+        ' 1) PokeDouble/PeekDouble auf einen benannten Puffer, Literal-Offset.
+        PokeDouble(scratch, 0, 3.5)
+        Dim a As Double = 0.0
+        a = PeekDouble(scratch, 0)
+        Dim aInt As Integer = 0
+        aInt = ToInt(a * 10.0)
+        If aInt <> 35 Then
+            ok = 0
+            Console.WriteLine("DIAG: PokeDouble/PeekDouble literal offset wrong")
+        End If
+
+        ' 2) PokeDouble/PeekDouble mit Laufzeit-Offset-Variable.
+        Dim off As Integer = 8
+        PokeDouble(scratch, off, 7.25)
+        Dim b As Double = 0.0
+        b = PeekDouble(scratch, off)
+        Dim bInt As Integer = 0
+        bInt = ToInt(b * 100.0)
+        If bInt <> 725 Then
+            ok = 0
+            Console.WriteLine("DIAG: PokeDouble/PeekDouble variable offset wrong")
+        End If
+
+        ' 3) PeekIntAt/PokeIntAt mit einer per AddressOf() gewonnenen
+        '    Laufzeit-Basisadresse (simuliert einen Function-Parameter,
+        '    der ein Array entgegennimmt).
+        Dim arrAddr As Integer = 0
+        arrAddr = AddressOf(arr)
+        PokeIntAt(arrAddr, 0, 111)
+        PokeIntAt(arrAddr, 4, 222)
+        Dim i1 As Integer = 0
+        i1 = PeekIntAt(arrAddr, 0)
+        Dim i2 As Integer = 0
+        i2 = PeekIntAt(arrAddr, 4)
+        If i1 <> 111 Then
+            ok = 0
+            Console.WriteLine("DIAG: PeekIntAt/PokeIntAt[0] wrong")
+        End If
+        If i2 <> 222 Then
+            ok = 0
+            Console.WriteLine("DIAG: PeekIntAt/PokeIntAt[4] wrong")
+        End If
+
+        ' 4) PeekDoubleAt/PokeDoubleAt ueber dieselbe dynamische Adresse,
+        '    mit einem RUNTIME-berechneten Byteoffset (Index * 8).
+        Dim idx As Integer = 1
+        Dim byteOff As Integer = 0
+        byteOff = idx * 8
+        PokeDoubleAt(arrAddr, byteOff, 99.5)
+        Dim d1 As Double = 0.0
+        d1 = PeekDoubleAt(arrAddr, byteOff)
+        Dim d1Int As Integer = 0
+        d1Int = ToInt(d1 * 10.0)
+        If d1Int <> 995 Then
+            ok = 0
+            Console.WriteLine("DIAG: PeekDoubleAt/PokeDoubleAt wrong")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("peek double v0.27 is correct")
+        Else
+            Console.WriteLine("peek double v0.27 is WRONG")
+        End If
+
+        Return 0
+    End Function
+End Module

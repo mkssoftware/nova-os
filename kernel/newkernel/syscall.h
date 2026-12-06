@@ -442,6 +442,16 @@ uint32_t syscall_dispatch(uint32_t frame_ptr);
    Kernel hat genau einen Shutdown-Button). */
 int syscall_grant_shutdown_capability(uint32_t pid);
 
+/* Zweite cap_core-Verdrahtung nach demselben Muster: vergibt dem
+   gegebenen Prozess ein Delegations-Capability fuer die vier
+   SYSCALL_CORE_TOGGLE_*-Operationen (Defense in Depth zusaetzlich zur
+   flachen SECURITY_CAP_DISPLAY_SYSTEM_UI-Bitmaske). Anders als Shutdown
+   koennen hier bis zu 5 Prozesse gleichzeitig Inhaber sein (feste
+   Tabelle, SYSCALL_DISPLAY_UI_CAP_CAPACITY). Idempotent: ein pid, der
+   bereits eingetragen ist, wird nicht doppelt angelegt. 0 = Erfolg,
+   -1 wenn cap.c voll/nicht initialisiert oder die Tabelle voll ist. */
+int syscall_grant_display_ui_capability(uint32_t pid);
+
 /* Testbarer Kern der SYSCALL_CORE_SHUTDOWN-Autorisierungspruefung, von
    syscall_dispatch() UND vom Selbsttest genutzt (der Selbsttest darf den
    echten syscall_dispatch()-Pfad fuer SHUTDOWN nicht durchlaufen - der

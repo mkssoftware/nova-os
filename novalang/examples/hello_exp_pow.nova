@@ -1,0 +1,191 @@
+' hello_exp_pow.nova - Beweisprogramm fuer Math/Powers.nlf Baustein 18
+' (Exp/Exp2/Exp10/ExpM1/Pow). Dupliziert die Funktionen lokal (wie alle
+' bisherigen hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch
+' KEINEN Cross-Modul-Import der echten Bibliotheksdatei ausfuehren
+' (siehe project_nova_stdlib_mandate.md) - der eigentliche Bibliotheks-
+' Installationspfad wird separat durch den "Nova Standard Library
+' installieren"-Schritt bewiesen.
+'
+' Host-seitig gegen Python math.exp()/math.pow() verifiziert:
+'   Exp(1.0)   ~= 2.718281828 -> *1000 -> ToInt -> 2718
+'   Exp2(10.0) ~= 1024.0      -> *1    -> ToInt -> 1024
+'   Pow(2.0, 10.0) ~= 1024.0  -> ToInt -> 1024
+'   Pow(1000.0, 1/3) ~= 10.0  -> ToInt -> 10
+Module HelloExpPow
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim e1 As Double = 0.0
+        e1 = Exp(1.0)
+        Dim e1Scaled As Double = 0.0
+        e1Scaled = e1 * 1000.0
+        Dim e1Int As Integer = 0
+        e1Int = ToInt(e1Scaled)
+        If e1Int < 2717 Then
+            ok = 0
+            Console.WriteLine("DIAG: e1 too low")
+        End If
+        If e1Int > 2719 Then
+            ok = 0
+            Console.WriteLine("DIAG: e1 too high")
+        End If
+
+        Dim e2 As Double = 0.0
+        e2 = Exp2(10.0)
+        Dim e2Int As Integer = 0
+        e2Int = ToInt(e2)
+        If e2Int < 1023 Then
+            ok = 0
+            Console.WriteLine("DIAG: e2 too low")
+        End If
+        If e2Int > 1025 Then
+            ok = 0
+            Console.WriteLine("DIAG: e2 too high")
+        End If
+
+        Dim p1 As Double = 0.0
+        p1 = Pow(2.0, 10.0)
+        Dim p1Int As Integer = 0
+        p1Int = ToInt(p1)
+        If p1Int < 1023 Then
+            ok = 0
+            Console.WriteLine("DIAG: p1 too low")
+        End If
+        If p1Int > 1025 Then
+            ok = 0
+            Console.WriteLine("DIAG: p1 too high")
+        End If
+
+        Dim p2Exponent As Double = 0.0
+        p2Exponent = 1.0 / 3.0
+        Dim p2 As Double = 0.0
+        p2 = Pow(1000.0, p2Exponent)
+        Dim p2Int As Integer = 0
+        p2Int = ToInt(p2)
+        If p2Int < 9 Then
+            ok = 0
+            Console.WriteLine("DIAG: p2 too low")
+        End If
+        If p2Int > 11 Then
+            ok = 0
+            Console.WriteLine("DIAG: p2 too high")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("exp and pow are correct")
+        Else
+            Console.WriteLine("exp and pow are WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function Exp(x As Double) As Double
+        Dim eY As Double = 0.0
+        eY = x / 1048576.0
+
+        Dim eTerm As Double = 0.0
+        eTerm = 1.0
+        Dim eSum As Double = 0.0
+        eSum = 1.0
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 1.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 2.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 3.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 4.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 5.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 6.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 7.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 8.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 9.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 10.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 11.0
+        eSum = eSum + eTerm
+
+        Dim eI As Integer = 0
+        eI = 0
+        While eI < 20
+            eSum = eSum * eSum
+            eI = eI + 1
+        End While
+
+        Return eSum
+    End Function
+
+    Function Exp2(x As Double) As Double
+        Dim e2Ln2 As Double = 0.0
+        e2Ln2 = 0.6931471805599453
+        Dim e2Arg As Double = 0.0
+        e2Arg = x * e2Ln2
+        Dim e2Result As Double = 0.0
+        e2Result = Exp(e2Arg)
+        Return e2Result
+    End Function
+
+    Function Pow(base As Double, exponent As Double) As Double
+        Dim powLnY As Double = 0.0
+        powLnY = base
+        Dim powLnI As Integer = 0
+        powLnI = 0
+        While powLnI < 20
+            powLnY = Sqrt(powLnY)
+            powLnI = powLnI + 1
+        End While
+
+        Dim powLnU As Double = 0.0
+        powLnU = powLnY - 1.0
+        Dim powLnU2 As Double = 0.0
+        powLnU2 = powLnU * powLnU
+        Dim powLnU3 As Double = 0.0
+        powLnU3 = powLnU2 * powLnU
+
+        Dim powLnHalf As Double = 0.0
+        powLnHalf = powLnU2 / 2.0
+        Dim powLnThird As Double = 0.0
+        powLnThird = powLnU3 / 3.0
+
+        Dim powLnReduced As Double = 0.0
+        powLnReduced = powLnU - powLnHalf
+        powLnReduced = powLnReduced + powLnThird
+
+        Dim powLnResult As Double = 0.0
+        powLnResult = powLnReduced * 1048576.0
+
+        Dim powExpArg As Double = 0.0
+        powExpArg = exponent * powLnResult
+        Dim powResult As Double = 0.0
+        powResult = Exp(powExpArg)
+        Return powResult
+    End Function
+End Module

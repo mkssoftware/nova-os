@@ -1,0 +1,291 @@
+' hello_cbrt_root.nova - Beweisprogramm fuer Math/Powers.nlf Baustein 19
+' (Cbrt/Root). Dupliziert die Funktionen lokal (wie alle bisherigen
+' hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch KEINEN
+' Cross-Modul-Import der echten Bibliotheksdatei ausfuehren (siehe
+' project_nova_stdlib_mandate.md).
+'
+' Host-seitig gegen Python-Nachbau des Algorithmus (nicht nur math.pow)
+' verifiziert:
+'   Cbrt(27.0)    ~= 3.0  (positive Basis)
+'   Cbrt(-27.0)   ~= -3.0 (NEGATIVE Basis, ungerader Wurzelgrad 3)
+'   Root(16.0, 4) ~= 2.0  (positive Basis, gerader Wurzelgrad)
+'   Root(-32.0,5) ~= -2.0 (NEGATIVE Basis, ungerader Wurzelgrad 5)
+' Jede Function wird MEHRMALS aufgerufen (siehe
+' feedback_novalang_dim_initial_is_static.md - Rezidiv-Lehrstueck aus
+' Baustein 18), daher bewusst explizite Dim-Resets in Exp/Pow/Cbrt/Root.
+Module HelloCbrtRoot
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim c1 As Double = 0.0
+        c1 = Cbrt(27.0)
+        Dim c1Scaled As Double = 0.0
+        c1Scaled = c1 * 1000.0
+        Dim c1Int As Integer = 0
+        c1Int = ToInt(c1Scaled)
+        If c1Int < 2999 Then
+            ok = 0
+            Console.WriteLine("DIAG: c1 too low")
+        End If
+        If c1Int > 3001 Then
+            ok = 0
+            Console.WriteLine("DIAG: c1 too high")
+        End If
+
+        Dim c2Arg As Double = 0.0
+        c2Arg = 0.0 - 27.0
+        Dim c2 As Double = 0.0
+        c2 = Cbrt(c2Arg)
+        Dim c2Scaled As Double = 0.0
+        c2Scaled = c2 * 1000.0
+        Dim c2Int As Integer = 0
+        c2Int = ToInt(c2Scaled)
+        Dim c2UpperBound As Integer = 0
+        c2UpperBound = 0 - 2999
+        Dim c2LowerBound As Integer = 0
+        c2LowerBound = 0 - 3001
+        If c2Int > c2UpperBound Then
+            ok = 0
+            Console.WriteLine("DIAG: c2 too high (expected ~-3000)")
+        End If
+        If c2Int < c2LowerBound Then
+            ok = 0
+            Console.WriteLine("DIAG: c2 too low (expected ~-3000)")
+        End If
+
+        Dim r1 As Double = 0.0
+        r1 = Root(16.0, 4)
+        Dim r1Scaled As Double = 0.0
+        r1Scaled = r1 * 1000.0
+        Dim r1Int As Integer = 0
+        r1Int = ToInt(r1Scaled)
+        If r1Int < 1999 Then
+            ok = 0
+            Console.WriteLine("DIAG: r1 too low")
+        End If
+        If r1Int > 2001 Then
+            ok = 0
+            Console.WriteLine("DIAG: r1 too high")
+        End If
+
+        Dim r2Arg As Double = 0.0
+        r2Arg = 0.0 - 32.0
+        Dim r2 As Double = 0.0
+        r2 = Root(r2Arg, 5)
+        Dim r2Scaled As Double = 0.0
+        r2Scaled = r2 * 1000.0
+        Dim r2Int As Integer = 0
+        r2Int = ToInt(r2Scaled)
+        Dim r2UpperBound As Integer = 0
+        r2UpperBound = 0 - 1999
+        Dim r2LowerBound As Integer = 0
+        r2LowerBound = 0 - 2001
+        If r2Int > r2UpperBound Then
+            ok = 0
+            Console.WriteLine("DIAG: r2 too high (expected ~-2000)")
+        End If
+        If r2Int < r2LowerBound Then
+            ok = 0
+            Console.WriteLine("DIAG: r2 too low (expected ~-2000)")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("cbrt and root are correct")
+        Else
+            Console.WriteLine("cbrt and root are WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function Exp(x As Double) As Double
+        Dim eY As Double = 0.0
+        eY = x / 1048576.0
+
+        Dim eTerm As Double = 0.0
+        eTerm = 1.0
+        Dim eSum As Double = 0.0
+        eSum = 1.0
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 1.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 2.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 3.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 4.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 5.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 6.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 7.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 8.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 9.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 10.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 11.0
+        eSum = eSum + eTerm
+
+        Dim eI As Integer = 0
+        eI = 0
+        While eI < 20
+            eSum = eSum * eSum
+            eI = eI + 1
+        End While
+
+        Return eSum
+    End Function
+
+    Function Pow(base As Double, exponent As Double) As Double
+        Dim powLnY As Double = 0.0
+        powLnY = base
+        Dim powLnI As Integer = 0
+        powLnI = 0
+        While powLnI < 20
+            powLnY = Sqrt(powLnY)
+            powLnI = powLnI + 1
+        End While
+
+        Dim powLnU As Double = 0.0
+        powLnU = powLnY - 1.0
+        Dim powLnU2 As Double = 0.0
+        powLnU2 = powLnU * powLnU
+        Dim powLnU3 As Double = 0.0
+        powLnU3 = powLnU2 * powLnU
+
+        Dim powLnHalf As Double = 0.0
+        powLnHalf = powLnU2 / 2.0
+        Dim powLnThird As Double = 0.0
+        powLnThird = powLnU3 / 3.0
+
+        Dim powLnReduced As Double = 0.0
+        powLnReduced = powLnU - powLnHalf
+        powLnReduced = powLnReduced + powLnThird
+
+        Dim powLnResult As Double = 0.0
+        powLnResult = powLnReduced * 1048576.0
+
+        Dim powExpArg As Double = 0.0
+        powExpArg = exponent * powLnResult
+        Dim powResult As Double = 0.0
+        powResult = Exp(powExpArg)
+        Return powResult
+    End Function
+
+    Function Cbrt(x As Double) As Double
+        Dim cbrtIntVal As Integer = 0
+        cbrtIntVal = ToInt(x)
+        Dim cbrtTruncD As Double = 0.0
+        cbrtTruncD = ToDouble(cbrtIntVal)
+        Dim cbrtFrac As Double = 0.0
+        cbrtFrac = x - cbrtTruncD
+        Dim cbrtFracScaled As Double = 0.0
+        cbrtFracScaled = cbrtFrac * 1000000000.0
+        Dim cbrtFracInt As Integer = 0
+        cbrtFracInt = ToInt(cbrtFracScaled)
+        Dim cbrtFloor As Integer = 0
+        cbrtFloor = cbrtIntVal
+        If cbrtFracInt < 0 Then
+            cbrtFloor = cbrtIntVal - 1
+        End If
+
+        Dim cbrtNegFlag As Integer = 0
+        cbrtNegFlag = 0
+        If cbrtFloor < 0 Then
+            cbrtNegFlag = 1
+        End If
+
+        Dim cbrtAbsX As Double = 0.0
+        cbrtAbsX = x
+        If cbrtNegFlag = 1 Then
+            cbrtAbsX = 0.0 - x
+        End If
+
+        Dim cbrtThird As Double = 0.0
+        cbrtThird = 1.0 / 3.0
+        Dim cbrtResult As Double = 0.0
+        cbrtResult = Pow(cbrtAbsX, cbrtThird)
+
+        If cbrtNegFlag = 1 Then
+            Dim cbrtNegResult As Double = 0.0
+            cbrtNegResult = 0.0 - cbrtResult
+            Return cbrtNegResult
+        End If
+        Return cbrtResult
+    End Function
+
+    Function Root(x As Double, n As Integer) As Double
+        Dim rootIsOdd As Integer = 0
+        rootIsOdd = n % 2
+
+        Dim rootIntVal As Integer = 0
+        rootIntVal = ToInt(x)
+        Dim rootTruncD As Double = 0.0
+        rootTruncD = ToDouble(rootIntVal)
+        Dim rootFrac As Double = 0.0
+        rootFrac = x - rootTruncD
+        Dim rootFracScaled As Double = 0.0
+        rootFracScaled = rootFrac * 1000000000.0
+        Dim rootFracInt As Integer = 0
+        rootFracInt = ToInt(rootFracScaled)
+        Dim rootFloor As Integer = 0
+        rootFloor = rootIntVal
+        If rootFracInt < 0 Then
+            rootFloor = rootIntVal - 1
+        End If
+
+        Dim rootNegFlag As Integer = 0
+        rootNegFlag = 0
+        If rootFloor < 0 Then
+            If rootIsOdd = 1 Then
+                rootNegFlag = 1
+            End If
+        End If
+
+        Dim rootAbsX As Double = 0.0
+        rootAbsX = x
+        If rootNegFlag = 1 Then
+            rootAbsX = 0.0 - x
+        End If
+
+        Dim rootNDouble As Double = 0.0
+        rootNDouble = ToDouble(n)
+        Dim rootExp As Double = 0.0
+        rootExp = 1.0 / rootNDouble
+
+        Dim rootResult As Double = 0.0
+        rootResult = Pow(rootAbsX, rootExp)
+
+        If rootNegFlag = 1 Then
+            Dim rootNegResult As Double = 0.0
+            rootNegResult = 0.0 - rootResult
+            Return rootNegResult
+        End If
+        Return rootResult
+    End Function
+End Module

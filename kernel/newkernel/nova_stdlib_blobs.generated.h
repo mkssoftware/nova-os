@@ -1,5 +1,5 @@
 /* AUTOMATISCH GENERIERT von scripts/build-nova-stdlib.ps1 - NICHT BEARBEITEN.
-   Quelle: toolchain/nova-stdlib/src, beliebig tief verschachtelte .nova-Dateien
+   Quelle: toolchain/nova-stdlib/src, beliebig tief verschachtelte .nlf-Dateien
    (Nova Standard Library-Auftrag, siehe project_nova_stdlib_mandate.md -
    GETRENNT vom frueheren
    stdlib_blobs.generated.*, das weiterhin fuer /System/Libraries/NovaLang

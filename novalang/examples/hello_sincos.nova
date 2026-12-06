@@ -1,0 +1,177 @@
+' hello_sincos.nova - Beweisprogramm fuer TrigonometryExtra.nlf
+' (Baustein 30): SinCos. Dupliziert die Functions lokal (wie alle
+' bisherigen hello_*-Beweisprogramme), da NovaOS Boot-Selbsttests noch
+' KEINEN Cross-Modul-Import ausfuehren.
+'
+' Host-seitig gegen Pythons math.sin/math.cos verifiziert:
+' SinCos(1.2) -> sin~=0.93204, cos~=0.36236.
+Module HelloSinCos
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim cosOutBuf As Buffer(8)
+        Dim cosOutAddr As Integer = 0
+        cosOutAddr = AddressOf(cosOutBuf)
+
+        Dim s As Double = 0.0
+        s = SinCos(1.2, cosOutAddr)
+        Dim c As Double = 0.0
+        c = PeekDouble(cosOutBuf, 0)
+
+        Dim sInt As Integer = 0
+        sInt = ToInt(s * 100000.0)
+        Dim cInt As Integer = 0
+        cInt = ToInt(c * 100000.0)
+
+        If sInt < 93203 Then
+            ok = 0
+            Console.WriteLine("DIAG: SinCos sin too low")
+        End If
+        If sInt > 93205 Then
+            ok = 0
+            Console.WriteLine("DIAG: SinCos sin too high")
+        End If
+        If cInt < 36235 Then
+            ok = 0
+            Console.WriteLine("DIAG: SinCos cos too low")
+        End If
+        If cInt > 36237 Then
+            ok = 0
+            Console.WriteLine("DIAG: SinCos cos too high")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("sincos is correct")
+        Else
+            Console.WriteLine("sincos is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function WrapToPi(x As Double) As Double
+        Dim wTwoPi As Double = 6.283185307179586
+        Dim wQuotient As Double = 0.0
+        wQuotient = x / wTwoPi
+        Dim wShifted As Double = 0.0
+        wShifted = wQuotient + 0.5
+        Dim wIntVal As Integer = 0
+        wIntVal = ToInt(wShifted)
+        Dim wTruncD As Double = 0.0
+        wTruncD = ToDouble(wIntVal)
+        Dim wFrac As Double = 0.0
+        wFrac = wShifted - wTruncD
+        Dim wFracScaled As Double = 0.0
+        wFracScaled = wFrac * 1000000000.0
+        Dim wFracInt As Integer = 0
+        wFracInt = ToInt(wFracScaled)
+        Dim wN As Double = 0.0
+        wN = wTruncD
+        If wFracInt < 0 Then
+            wN = wTruncD - 1.0
+        End If
+        Dim wNTimesTwoPi As Double = 0.0
+        wNTimesTwoPi = wN * wTwoPi
+        Dim wResult As Double = 0.0
+        wResult = x - wNTimesTwoPi
+        Return wResult
+    End Function
+
+    Function SinCore(x As Double) As Double
+        Dim sinX2 As Double = 0.0
+        sinX2 = x * x
+        Dim sinX3 As Double = 0.0
+        sinX3 = sinX2 * x
+        Dim sinX5 As Double = 0.0
+        sinX5 = sinX3 * sinX2
+        Dim sinX7 As Double = 0.0
+        sinX7 = sinX5 * sinX2
+        Dim sinX9 As Double = 0.0
+        sinX9 = sinX7 * sinX2
+        Dim sinX11 As Double = 0.0
+        sinX11 = sinX9 * sinX2
+        Dim sinX13 As Double = 0.0
+        sinX13 = sinX11 * sinX2
+        Dim sinX15 As Double = 0.0
+        sinX15 = sinX13 * sinX2
+
+        Dim sinTerm3 As Double = 0.0
+        sinTerm3 = sinX3 / 6.0
+        Dim sinTerm5 As Double = 0.0
+        sinTerm5 = sinX5 / 120.0
+        Dim sinTerm7 As Double = 0.0
+        sinTerm7 = sinX7 / 5040.0
+        Dim sinTerm9 As Double = 0.0
+        sinTerm9 = sinX9 / 362880.0
+        Dim sinTerm11 As Double = 0.0
+        sinTerm11 = sinX11 / 39916800.0
+        Dim sinTerm13 As Double = 0.0
+        sinTerm13 = sinX13 / 6227020800.0
+        Dim sinTerm15 As Double = 0.0
+        sinTerm15 = sinX15 / 1307674368000.0
+
+        Dim sinResult As Double = 0.0
+        sinResult = x
+        sinResult = sinResult - sinTerm3
+        sinResult = sinResult + sinTerm5
+        sinResult = sinResult - sinTerm7
+        sinResult = sinResult + sinTerm9
+        sinResult = sinResult - sinTerm11
+        sinResult = sinResult + sinTerm13
+        sinResult = sinResult - sinTerm15
+        Return sinResult
+    End Function
+
+    Function CosCore(x As Double) As Double
+        Dim cosX2 As Double = 0.0
+        cosX2 = x * x
+        Dim cosX4 As Double = 0.0
+        cosX4 = cosX2 * cosX2
+        Dim cosX6 As Double = 0.0
+        cosX6 = cosX4 * cosX2
+        Dim cosX8 As Double = 0.0
+        cosX8 = cosX6 * cosX2
+        Dim cosX10 As Double = 0.0
+        cosX10 = cosX8 * cosX2
+        Dim cosX12 As Double = 0.0
+        cosX12 = cosX10 * cosX2
+        Dim cosX14 As Double = 0.0
+        cosX14 = cosX12 * cosX2
+
+        Dim cosTerm2 As Double = 0.0
+        cosTerm2 = cosX2 / 2.0
+        Dim cosTerm4 As Double = 0.0
+        cosTerm4 = cosX4 / 24.0
+        Dim cosTerm6 As Double = 0.0
+        cosTerm6 = cosX6 / 720.0
+        Dim cosTerm8 As Double = 0.0
+        cosTerm8 = cosX8 / 40320.0
+        Dim cosTerm10 As Double = 0.0
+        cosTerm10 = cosX10 / 3628800.0
+        Dim cosTerm12 As Double = 0.0
+        cosTerm12 = cosX12 / 479001600.0
+        Dim cosTerm14 As Double = 0.0
+        cosTerm14 = cosX14 / 87178291200.0
+
+        Dim cosResult As Double = 1.0
+        cosResult = cosResult - cosTerm2
+        cosResult = cosResult + cosTerm4
+        cosResult = cosResult - cosTerm6
+        cosResult = cosResult + cosTerm8
+        cosResult = cosResult - cosTerm10
+        cosResult = cosResult + cosTerm12
+        cosResult = cosResult - cosTerm14
+        Return cosResult
+    End Function
+
+    Function SinCos(x As Double, cosOutAddr As Integer) As Double
+        Dim scWrapped As Double = 0.0
+        scWrapped = WrapToPi(x)
+        Dim scSinResult As Double = 0.0
+        scSinResult = SinCore(scWrapped)
+        Dim scCosResult As Double = 0.0
+        scCosResult = CosCore(scWrapped)
+        PokeDoubleAt(cosOutAddr, 0, scCosResult)
+        Return scSinResult
+    End Function
+End Module

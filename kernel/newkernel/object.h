@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define OBJECT_TABLE_CAPACITY 64u
+#define OBJECT_TABLE_CAPACITY 256u
 #define OBJECT_STATE_LIVE 1u
 
 void object_manager_initialize(void);

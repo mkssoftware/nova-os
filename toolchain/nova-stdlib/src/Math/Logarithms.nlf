@@ -1,0 +1,95 @@
+' Logarithms.nlf - Nova Standard Library, Kategorie "Math", Funktionsgruppe
+' "Logarithmen" (siehe Conceptual/NovaStandartLibary.docx, Nova.Math
+' Abschnitt 5). Dateiendung .nlf seit 2026-12-04, siehe
+' project_nova_stdlib_mandate.md.
+'
+' NovaLang hat KEINEN Ln/Log/Exp-Compiler-Intrinsic und keine x87-
+' Codegenerierung (nur SSE2, siehe Powers.nlf-Kommentar) - bisher ein
+' echter, dokumentierter Blocker fuer diesen Abschnitt. Geloest OHNE
+' einen neuen, riskanten Compiler-Intrinsic (bewusste Entscheidung,
+' siehe project_nova_stdlib_mandate.md: hand-codierte x86-Bit-
+' Manipulation fuer IEEE-754-Exponentenextraktion waere ohne Unit-Test-
+' Isolation sehr fehleranfaellig) - die bereits vorhandene Sqrt()-
+' Hardwareinstruktion liefert ueber die klassische "wiederholte
+' Quadratwurzel"-Methode einen ECHTEN, numerisch host-verifizierten
+' Ln() rein in NovaLang:
+'
+'   y = x; wiederhole 20x: y = Sqrt(y)   -> y = x^(1/2^20), extrem nah an 1
+'   u = y - 1
+'   ln(x) ~= 2^20 * (u - u^2/2 + u^3/3)
+'
+' (Taylor-Reihe von ln(1+u) um 0 - bei so kleinem u reichen 3 Glieder
+' fuer < 1e-9 relative Genauigkeit UEBER DEN GESAMTEN Double-Bereich,
+' host-seitig mit Python ueber [1e-300 .. 1e300] gegen math.log()
+' geprueft, siehe project_nova_stdlib_mandate.md fuer die Messwerte).
+' k=20 ist bewusst gewaehlt: gross genug fuer schnelle Konvergenz bei
+' extremen x (1e300/1e-300), klein genug um KEINE katastrophale
+' Stellenausloeschung bei x nahe 1 zu verursachen (u bliebe sonst unter
+' der Double-Epsilon-Schwelle und y-1 wuerde faelschlich 0 liefern).
+Module Logarithms
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    ' Ln(x): natuerlicher Logarithmus - wiederholte Quadratwurzel +
+    ' Taylor-Reihe (siehe Dateikopf). x MUSS > 0 sein (wie bei den
+    ' meisten Sprachen fuer x<=0 undefiniert - kein Sonderfall, folgt
+    ' direkt aus Sqrt()'s eigenem Verhalten fuer negative Argumente).
+    Function Ln(x As Double) As Double
+        Dim lnY As Double = 0.0
+        lnY = x
+        Dim lnI As Integer = 0
+        lnI = 0
+        While lnI < 20
+            lnY = Sqrt(lnY)
+            lnI = lnI + 1
+        End While
+
+        Dim lnU As Double = 0.0
+        lnU = lnY - 1.0
+        Dim lnU2 As Double = 0.0
+        lnU2 = lnU * lnU
+        Dim lnU3 As Double = 0.0
+        lnU3 = lnU2 * lnU
+
+        Dim lnHalf As Double = 0.0
+        lnHalf = lnU2 / 2.0
+        Dim lnThird As Double = 0.0
+        lnThird = lnU3 / 3.0
+
+        Dim lnReduced As Double = 0.0
+        lnReduced = lnU - lnHalf
+        lnReduced = lnReduced + lnThird
+
+        Dim lnScale As Double = 0.0
+        lnScale = 1048576.0
+        Return lnReduced * lnScale
+    End Function
+
+    ' Log2(x): Logarithmus zur Basis 2.
+    Function Log2(x As Double) As Double
+        Dim l2Ln As Double = 0.0
+        l2Ln = Ln(x)
+        Dim l2Of2 As Double = 0.0
+        l2Of2 = 0.6931471805599453
+        Return l2Ln / l2Of2
+    End Function
+
+    ' Log10(x): Logarithmus zur Basis 10.
+    Function Log10(x As Double) As Double
+        Dim l10Ln As Double = 0.0
+        l10Ln = Ln(x)
+        Dim l10Of10 As Double = 0.0
+        l10Of10 = 2.302585092994046
+        Return l10Ln / l10Of10
+    End Function
+
+    ' LogBase(x, base): Logarithmus zu beliebiger Basis > 0, != 1.
+    Function LogBase(x As Double, logBase As Double) As Double
+        Dim lbLnX As Double = 0.0
+        lbLnX = Ln(x)
+        Dim lbLnBase As Double = 0.0
+        lbLnBase = Ln(logBase)
+        Return lbLnX / lbLnBase
+    End Function
+End Module

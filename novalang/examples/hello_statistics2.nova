@@ -1,0 +1,343 @@
+' hello_statistics2.nova - Beweisprogramm fuer Math/Statistics.nlf
+' Baustein 23, TEIL 2/2 (Covariance/Correlation/WeightedMean/
+' MovingAverage/LinearRegression - siehe hello_statistics.nova fuer
+' TEIL 1 und die Begruendung des Splits, NovaLang v0.3-Limit von 64
+' Integer-Variablen pro Modul).
+'
+' Host-seitig verifiziert:
+'   x=[1,2,3,4,5], y=[2,4,5,4,5]: Covariance=1.2,
+'     Correlation~=0.7746, LinearRegression slope=0.6, intercept=2.2
+'   vals=[1,2,3], wts=[1,1,2]: WeightedMean=2.25
+'   MovingAverage([2,4,4,4,5,5,7,9], window=3): 6 Werte, erster ~=3.3333
+Module HelloStatistics2
+    Function Main() As Int32
+        Dim ok As Integer = 1
+
+        Dim xBuf As Buffer(40)
+        Dim xAddr As Integer = 0
+        xAddr = AddressOf(xBuf)
+        PokeDoubleAt(xAddr, 0, 1.0)
+        PokeDoubleAt(xAddr, 8, 2.0)
+        PokeDoubleAt(xAddr, 16, 3.0)
+        PokeDoubleAt(xAddr, 24, 4.0)
+        PokeDoubleAt(xAddr, 32, 5.0)
+
+        Dim yBuf As Buffer(40)
+        Dim yAddr As Integer = 0
+        yAddr = AddressOf(yBuf)
+        PokeDoubleAt(yAddr, 0, 2.0)
+        PokeDoubleAt(yAddr, 8, 4.0)
+        PokeDoubleAt(yAddr, 16, 5.0)
+        PokeDoubleAt(yAddr, 24, 4.0)
+        PokeDoubleAt(yAddr, 32, 5.0)
+
+        Dim cv As Double = 0.0
+        cv = Covariance(xAddr, yAddr, 5)
+        Dim cvInt As Integer = 0
+        cvInt = ToInt(cv * 1000.0)
+        If cvInt <> 1200 Then
+            ok = 0
+            Console.WriteLine("DIAG: Covariance wrong")
+        End If
+
+        Dim cr As Double = 0.0
+        cr = Correlation(xAddr, yAddr, 5)
+        Dim crInt As Integer = 0
+        crInt = ToInt(cr * 10000.0)
+        If crInt < 7744 Then
+            ok = 0
+            Console.WriteLine("DIAG: Correlation too low")
+        End If
+        If crInt > 7746 Then
+            ok = 0
+            Console.WriteLine("DIAG: Correlation too high")
+        End If
+
+        Dim outBuf As Buffer(8)
+        Dim outAddr As Integer = 0
+        outAddr = AddressOf(outBuf)
+        Dim slope As Double = 0.0
+        slope = LinearRegression(xAddr, yAddr, 5, outAddr)
+        Dim slopeInt As Integer = 0
+        slopeInt = ToInt(slope * 1000.0)
+        If slopeInt <> 600 Then
+            ok = 0
+            Console.WriteLine("DIAG: LinearRegression slope wrong")
+        End If
+        Dim intercept As Double = 0.0
+        intercept = PeekDoubleAt(outAddr, 0)
+        Dim interceptInt As Integer = 0
+        interceptInt = ToInt(intercept * 1000.0)
+        If interceptInt <> 2200 Then
+            ok = 0
+            Console.WriteLine("DIAG: LinearRegression intercept wrong")
+        End If
+
+        Dim valsBuf As Buffer(24)
+        Dim valsAddr As Integer = 0
+        valsAddr = AddressOf(valsBuf)
+        PokeDoubleAt(valsAddr, 0, 1.0)
+        PokeDoubleAt(valsAddr, 8, 2.0)
+        PokeDoubleAt(valsAddr, 16, 3.0)
+
+        Dim wtsBuf As Buffer(24)
+        Dim wtsAddr As Integer = 0
+        wtsAddr = AddressOf(wtsBuf)
+        PokeDoubleAt(wtsAddr, 0, 1.0)
+        PokeDoubleAt(wtsAddr, 8, 1.0)
+        PokeDoubleAt(wtsAddr, 16, 2.0)
+
+        Dim wm As Double = 0.0
+        wm = WeightedMean(valsAddr, wtsAddr, 3)
+        Dim wmInt As Integer = 0
+        wmInt = ToInt(wm * 1000.0)
+        If wmInt <> 2250 Then
+            ok = 0
+            Console.WriteLine("DIAG: WeightedMean wrong")
+        End If
+
+        Dim data As Buffer(64)
+        Dim dataAddr As Integer = 0
+        dataAddr = AddressOf(data)
+        PokeDoubleAt(dataAddr, 0, 2.0)
+        PokeDoubleAt(dataAddr, 8, 4.0)
+        PokeDoubleAt(dataAddr, 16, 4.0)
+        PokeDoubleAt(dataAddr, 24, 4.0)
+        PokeDoubleAt(dataAddr, 32, 5.0)
+        PokeDoubleAt(dataAddr, 40, 5.0)
+        PokeDoubleAt(dataAddr, 48, 7.0)
+        PokeDoubleAt(dataAddr, 56, 9.0)
+
+        Dim maOutBuf As Buffer(48)
+        Dim maOutAddr As Integer = 0
+        maOutAddr = AddressOf(maOutBuf)
+        Dim maCount As Integer = 0
+        maCount = MovingAverage(dataAddr, 8, 3, maOutAddr)
+        If maCount <> 6 Then
+            ok = 0
+            Console.WriteLine("DIAG: MovingAverage count wrong")
+        End If
+        Dim ma0 As Double = 0.0
+        ma0 = PeekDoubleAt(maOutAddr, 0)
+        Dim ma0Int As Integer = 0
+        ma0Int = ToInt(ma0 * 1000.0)
+        If ma0Int < 3332 Then
+            ok = 0
+            Console.WriteLine("DIAG: MovingAverage[0] too low")
+        End If
+        If ma0Int > 3334 Then
+            ok = 0
+            Console.WriteLine("DIAG: MovingAverage[0] too high")
+        End If
+
+        If ok = 1 Then
+            Console.WriteLine("statistics part2 is correct")
+        Else
+            Console.WriteLine("statistics part2 is WRONG")
+        End If
+
+        Return 0
+    End Function
+
+    Function Sum(addr As Integer, count As Integer) As Double
+        Dim smTotal As Double = 0.0
+        smTotal = 0.0
+        Dim smI As Integer = 0
+        smI = 0
+        While smI < count
+            Dim smV As Double = 0.0
+            smV = PeekDoubleAt(addr, smI * 8)
+            smTotal = smTotal + smV
+            smI = smI + 1
+        End While
+        Return smTotal
+    End Function
+
+    Function Mean(addr As Integer, count As Integer) As Double
+        Dim mnSum As Double = 0.0
+        mnSum = Sum(addr, count)
+        Dim mnCnt As Double = 0.0
+        mnCnt = ToDouble(count)
+        Dim mnResult As Double = 0.0
+        mnResult = mnSum / mnCnt
+        Return mnResult
+    End Function
+
+    Function Variance(addr As Integer, count As Integer) As Double
+        Dim vrMean As Double = 0.0
+        vrMean = Mean(addr, count)
+        Dim vrSumSq As Double = 0.0
+        vrSumSq = 0.0
+        Dim vrI As Integer = 0
+        vrI = 0
+        While vrI < count
+            Dim vrV As Double = 0.0
+            vrV = PeekDoubleAt(addr, vrI * 8)
+            Dim vrDiff As Double = 0.0
+            vrDiff = vrV - vrMean
+            Dim vrDiffSq As Double = 0.0
+            vrDiffSq = vrDiff * vrDiff
+            vrSumSq = vrSumSq + vrDiffSq
+            vrI = vrI + 1
+        End While
+        Dim vrCnt As Double = 0.0
+        vrCnt = ToDouble(count)
+        Dim vrResult As Double = 0.0
+        vrResult = vrSumSq / vrCnt
+        Return vrResult
+    End Function
+
+    Function StandardDeviation(addr As Integer, count As Integer) As Double
+        Dim sdVar As Double = 0.0
+        sdVar = Variance(addr, count)
+        Dim sdResult As Double = 0.0
+        sdResult = Sqrt(sdVar)
+        Return sdResult
+    End Function
+
+    Function Covariance(addrX As Integer, addrY As Integer, count As Integer) As Double
+        Dim cvMx As Double = 0.0
+        cvMx = Mean(addrX, count)
+        Dim cvMy As Double = 0.0
+        cvMy = Mean(addrY, count)
+        Dim cvSumProd As Double = 0.0
+        cvSumProd = 0.0
+        Dim cvI As Integer = 0
+        cvI = 0
+        While cvI < count
+            Dim cvX As Double = 0.0
+            cvX = PeekDoubleAt(addrX, cvI * 8)
+            Dim cvY As Double = 0.0
+            cvY = PeekDoubleAt(addrY, cvI * 8)
+            Dim cvDx As Double = 0.0
+            cvDx = cvX - cvMx
+            Dim cvDy As Double = 0.0
+            cvDy = cvY - cvMy
+            Dim cvProd As Double = 0.0
+            cvProd = cvDx * cvDy
+            cvSumProd = cvSumProd + cvProd
+            cvI = cvI + 1
+        End While
+        Dim cvCnt As Double = 0.0
+        cvCnt = ToDouble(count)
+        Dim cvResult As Double = 0.0
+        cvResult = cvSumProd / cvCnt
+        Return cvResult
+    End Function
+
+    Function Correlation(addrX As Integer, addrY As Integer, count As Integer) As Double
+        Dim crCov As Double = 0.0
+        crCov = Covariance(addrX, addrY, count)
+        Dim crSx As Double = 0.0
+        crSx = StandardDeviation(addrX, count)
+        Dim crSy As Double = 0.0
+        crSy = StandardDeviation(addrY, count)
+        Dim crDenom As Double = 0.0
+        crDenom = crSx * crSy
+        Dim crResult As Double = 0.0
+        crResult = crCov / crDenom
+        Return crResult
+    End Function
+
+    Function WeightedMean(addrValues As Integer, addrWeights As Integer, count As Integer) As Double
+        Dim wmSumVW As Double = 0.0
+        wmSumVW = 0.0
+        Dim wmSumW As Double = 0.0
+        wmSumW = 0.0
+        Dim wmI As Integer = 0
+        wmI = 0
+        While wmI < count
+            Dim wmV As Double = 0.0
+            wmV = PeekDoubleAt(addrValues, wmI * 8)
+            Dim wmW As Double = 0.0
+            wmW = PeekDoubleAt(addrWeights, wmI * 8)
+            Dim wmVW As Double = 0.0
+            wmVW = wmV * wmW
+            wmSumVW = wmSumVW + wmVW
+            wmSumW = wmSumW + wmW
+            wmI = wmI + 1
+        End While
+        Dim wmResult As Double = 0.0
+        wmResult = wmSumVW / wmSumW
+        Return wmResult
+    End Function
+
+    Function MovingAverage(addr As Integer, count As Integer, window As Integer, outAddr As Integer) As Int32
+        Dim maOutCount As Integer = 0
+        maOutCount = count - window
+        maOutCount = maOutCount + 1
+        Dim maI As Integer = 0
+        maI = 0
+        While maI < maOutCount
+            Dim maWinSum As Double = 0.0
+            maWinSum = 0.0
+            Dim maJ As Integer = 0
+            maJ = 0
+            While maJ < window
+                Dim maIdx As Integer = 0
+                maIdx = maI + maJ
+                Dim maV As Double = 0.0
+                maV = PeekDoubleAt(addr, maIdx * 8)
+                maWinSum = maWinSum + maV
+                maJ = maJ + 1
+            End While
+            Dim maCnt As Double = 0.0
+            maCnt = ToDouble(window)
+            Dim maAvg As Double = 0.0
+            maAvg = maWinSum / maCnt
+            PokeDoubleAt(outAddr, maI * 8, maAvg)
+            maI = maI + 1
+        End While
+        Return maOutCount
+    End Function
+
+    Function LinearRegression(addrX As Integer, addrY As Integer, count As Integer, outAddr As Integer) As Double
+        Dim lrSumX As Double = 0.0
+        lrSumX = 0.0
+        Dim lrSumY As Double = 0.0
+        lrSumY = 0.0
+        Dim lrSumXY As Double = 0.0
+        lrSumXY = 0.0
+        Dim lrSumXX As Double = 0.0
+        lrSumXX = 0.0
+        Dim lrI As Integer = 0
+        lrI = 0
+        While lrI < count
+            Dim lrX As Double = 0.0
+            lrX = PeekDoubleAt(addrX, lrI * 8)
+            Dim lrY As Double = 0.0
+            lrY = PeekDoubleAt(addrY, lrI * 8)
+            lrSumX = lrSumX + lrX
+            lrSumY = lrSumY + lrY
+            Dim lrXY As Double = 0.0
+            lrXY = lrX * lrY
+            lrSumXY = lrSumXY + lrXY
+            Dim lrXX As Double = 0.0
+            lrXX = lrX * lrX
+            lrSumXX = lrSumXX + lrXX
+            lrI = lrI + 1
+        End While
+        Dim lrCnt As Double = 0.0
+        lrCnt = ToDouble(count)
+        Dim lrNumerator As Double = 0.0
+        lrNumerator = lrCnt * lrSumXY
+        Dim lrSxSy As Double = 0.0
+        lrSxSy = lrSumX * lrSumY
+        lrNumerator = lrNumerator - lrSxSy
+        Dim lrDenominator As Double = 0.0
+        lrDenominator = lrCnt * lrSumXX
+        Dim lrSxSx As Double = 0.0
+        lrSxSx = lrSumX * lrSumX
+        lrDenominator = lrDenominator - lrSxSx
+        Dim lrSlope As Double = 0.0
+        lrSlope = lrNumerator / lrDenominator
+        Dim lrSlopeSumX As Double = 0.0
+        lrSlopeSumX = lrSlope * lrSumX
+        Dim lrInterceptNum As Double = 0.0
+        lrInterceptNum = lrSumY - lrSlopeSumX
+        Dim lrIntercept As Double = 0.0
+        lrIntercept = lrInterceptNum / lrCnt
+        PokeDoubleAt(outAddr, 0, lrIntercept)
+        Return lrSlope
+    End Function
+End Module

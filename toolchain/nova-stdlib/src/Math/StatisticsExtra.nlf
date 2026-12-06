@@ -1,0 +1,334 @@
+' StatisticsExtra.nova - Nova Standard Library, Kategorie "Math",
+' Funktionsgruppe "Statistik" (siehe Conceptual/NovaStandartLibary.docx,
+' Nova.Math Abschnitt 12 - Rest nach Statistics.nlf Baustein 23).
+'
+' Baustein 27 (2026-12-05): Median/Mode/Percentile/Quantile/GeometricMean
+' - die fuenf Functions, die urspruenglich zurueckgestellt wurden, weil
+' sie einen Sortier-Zwischenschritt (Median/Percentile/Quantile) bzw.
+' Ln/Exp (GeometricMean) brauchten, die vor NovaLang v0.27 (echtes
+' Array-Passing, siehe NOVALANG_SPEC_v0.27.md) nicht sauber umsetzbar
+' waren. EIGENE Datei statt Erweiterung von Statistics.nlf, weil
+' Statistics.nlf bereits GENAU am v0.9-Limit von 16 Functions liegt.
+'
+' FsSortCopy(addr, count, outAddr): kopiert count Doubles von addr nach
+' outAddr und sortiert dort AUFSTEIGEND per Insertion-Sort - mutiert NIE
+' das Eingabearray des Aufrufers. Insertion-Sort gewaehlt (nicht Quicksort/
+' Mergesort), weil es ohne Rekursion und ohne "Exit While" (NovaLang kennt
+' das nicht, siehe NOVALANG_SPEC_v0.6.md) als einzige While-Schleife mit
+' einem Shifting-Flag auskommt. EHRLICHE Kapazitaetsgrenze: der
+' Sortierpuffer ist auf 64 Doubles (512 Byte) fix dimensioniert (NovaLang-
+' Puffer sind GENAU 4 KiB gesamt PRO MODUL, siehe parser.c v0.5-Limit;
+' Percentile UND Quantile UND Median teilen sich einen gemeinsamen Puffer
+' ueber FsSortCopy, aber Percentile selbst deklariert ihn) - mehr als 64
+' Elemente werden NICHT unterstuetzt (Percentile/Median/Quantile liefern
+' dann ein per Dokumentation falsch definiertes, nicht gegen diese Grenze
+' geprueftes Ergebnis - keine Laufzeitpruefung, wie bei den Peek/PokeAt-
+' Grenzen ueberall sonst in dieser Bibliothek).
+'
+' Percentile/Quantile/Median: lineare Interpolation (identisch zu
+' Pythons statistics/numpy "linear"-Methode): rank=(p/100)*(n-1),
+' Ergebnis=sorted[floor(rank)] + frac*(sorted[floor(rank)+1]-
+' sorted[floor(rank)]). Host-seitig gegen Pythons statistics.median UND
+' eine handgeschriebene Perzentil-Funktion verifiziert (siehe Baustein-
+' 27-Notiz in project_nova_stdlib_mandate.md).
+'
+' Mode: EHRLICH nur exakte Gleichheit (per FsIsGE in beide Richtungen,
+' da NovaLang keinen direkten Double-Gleichheitsvergleich kennt) - fuer
+' Testdaten mit tatsaechlich wiederholten Werten korrekt, fuer rein
+' kontinuierliche Messdaten (wo "Modus" ohnehin selten sinnvoll ist) im
+' Normalfall einfach der erste Wert (alle Haeufigkeiten=1).
+'
+' GeometricMean: Exp(Sum(Ln(xi))/n) - FsLn/FsExp sind EXAKTE Kopien der
+' bestehenden, bereits boot-verifizierten Ln/Exp aus Logarithms.nlf/
+' Powers.nlf (kein Cross-Modul-Import moeglich).
+Module StatisticsExtra
+    Function Main() As Int32
+        Return 0
+    End Function
+
+    Function FsFloorInt(x As Double) As Int32
+        Dim fsIntVal As Integer = 0
+        fsIntVal = ToInt(x)
+        Dim fsTruncD As Double = 0.0
+        fsTruncD = ToDouble(fsIntVal)
+        Dim fsFrac As Double = 0.0
+        fsFrac = x - fsTruncD
+        Dim fsFracScaled As Double = 0.0
+        fsFracScaled = fsFrac * 1000000000.0
+        Dim fsFracInt As Integer = 0
+        fsFracInt = ToInt(fsFracScaled)
+        If fsFracInt < 0 Then
+            Return fsIntVal - 1
+        End If
+        Return fsIntVal
+    End Function
+
+    Function FsIsGE(a As Double, b As Double) As Int32
+        Dim fgDiff As Double = 0.0
+        fgDiff = a - b
+        Dim fgFloor As Integer = 0
+        fgFloor = FsFloorInt(fgDiff)
+        If fgFloor >= 0 Then
+            Return 1
+        End If
+        Return 0
+    End Function
+
+    ' FsSortCopy(addr, count, outAddr): siehe Dateikopf.
+    Function FsSortCopy(addr As Integer, count As Integer, outAddr As Integer) As Int32
+        Dim scI As Integer = 0
+        While scI < count
+            Dim scV As Double = 0.0
+            scV = PeekDoubleAt(addr, scI * 8)
+            PokeDoubleAt(outAddr, scI * 8, scV)
+            scI = scI + 1
+        End While
+
+        Dim siI As Integer = 1
+        While siI < count
+            Dim siJ As Integer = 0
+            siJ = siI
+            Dim siKey As Double = 0.0
+            siKey = PeekDoubleAt(outAddr, siI * 8)
+            Dim siShifting As Integer = 1
+            While siShifting = 1
+                If siJ > 0 Then
+                    Dim siPrevIdx As Integer = 0
+                    siPrevIdx = siJ - 1
+                    Dim siPrevOff As Integer = 0
+                    siPrevOff = siPrevIdx * 8
+                    Dim siPrevVal As Double = 0.0
+                    siPrevVal = PeekDoubleAt(outAddr, siPrevOff)
+                    Dim siGE As Integer = 0
+                    siGE = FsIsGE(siPrevVal, siKey)
+                    If siGE = 1 Then
+                        PokeDoubleAt(outAddr, siJ * 8, siPrevVal)
+                        siJ = siJ - 1
+                    Else
+                        siShifting = 0
+                    End If
+                Else
+                    siShifting = 0
+                End If
+            End While
+            PokeDoubleAt(outAddr, siJ * 8, siKey)
+            siI = siI + 1
+        End While
+        Return 0
+    End Function
+
+    ' Percentile(addr, count, p): p in [0,100]. Siehe Dateikopf fuer die
+    ' Interpolationsformel und die 64-Elemente-Kapazitaetsgrenze.
+    Function Percentile(addr As Integer, count As Integer, p As Double) As Double
+        Dim peSortBuf As Buffer(512)
+        Dim peSortAddr As Integer = 0
+        peSortAddr = AddressOf(peSortBuf)
+        Dim peSortResult As Integer = 0
+        peSortResult = FsSortCopy(addr, count, peSortAddr)
+
+        Dim peCountMinusOne As Integer = 0
+        peCountMinusOne = count - 1
+        Dim peCountMinusOneD As Double = 0.0
+        peCountMinusOneD = ToDouble(peCountMinusOne)
+        Dim peRank As Double = 0.0
+        peRank = p / 100.0
+        peRank = peRank * peCountMinusOneD
+
+        Dim peLoIdx As Integer = 0
+        peLoIdx = FsFloorInt(peRank)
+        Dim peLoIdxD As Double = 0.0
+        peLoIdxD = ToDouble(peLoIdx)
+        Dim peFrac As Double = 0.0
+        peFrac = peRank - peLoIdxD
+
+        Dim peLoVal As Double = 0.0
+        peLoVal = PeekDoubleAt(peSortAddr, peLoIdx * 8)
+
+        Dim peNextIdx As Integer = 0
+        peNextIdx = peLoIdx + 1
+        If peNextIdx < count Then
+            Dim peHiVal As Double = 0.0
+            peHiVal = PeekDoubleAt(peSortAddr, peNextIdx * 8)
+            Dim peDiff As Double = 0.0
+            peDiff = peHiVal - peLoVal
+            Dim peInterp As Double = 0.0
+            peInterp = peFrac * peDiff
+            Dim peResult As Double = 0.0
+            peResult = peLoVal + peInterp
+            Return peResult
+        End If
+        Return peLoVal
+    End Function
+
+    ' Quantile(addr, count, q): q in [0,1] - reiner Percentile-Wrapper.
+    Function Quantile(addr As Integer, count As Integer, q As Double) As Double
+        Dim quP As Double = 0.0
+        quP = q * 100.0
+        Dim quResult As Double = 0.0
+        quResult = Percentile(addr, count, quP)
+        Return quResult
+    End Function
+
+    ' Median(addr, count): reiner Percentile(50)-Wrapper.
+    Function Median(addr As Integer, count As Integer) As Double
+        Dim mdResult As Double = 0.0
+        mdResult = Percentile(addr, count, 50.0)
+        Return mdResult
+    End Function
+
+    ' Mode(addr, count): haeufigster Wert (siehe Dateikopf fuer die
+    ' Einschraenkung auf exakte Gleichheit).
+    Function Mode(addr As Integer, count As Integer) As Double
+        Dim moBestVal As Double = 0.0
+        moBestVal = PeekDoubleAt(addr, 0)
+        Dim moBestCount As Integer = 0
+        moBestCount = 1
+
+        Dim moI As Integer = 0
+        While moI < count
+            Dim moVi As Double = 0.0
+            moVi = PeekDoubleAt(addr, moI * 8)
+            Dim moCurCount As Integer = 0
+            moCurCount = 0
+            Dim moJ As Integer = 0
+            While moJ < count
+                Dim moVj As Double = 0.0
+                moVj = PeekDoubleAt(addr, moJ * 8)
+                Dim moGE1 As Integer = 0
+                moGE1 = FsIsGE(moVi, moVj)
+                Dim moGE2 As Integer = 0
+                moGE2 = FsIsGE(moVj, moVi)
+                Dim moEq As Integer = 0
+                moEq = moGE1 * moGE2
+                If moEq = 1 Then
+                    moCurCount = moCurCount + 1
+                End If
+                moJ = moJ + 1
+            End While
+            If moCurCount > moBestCount Then
+                moBestCount = moCurCount
+                moBestVal = moVi
+            End If
+            moI = moI + 1
+        End While
+        Return moBestVal
+    End Function
+
+    ' FsLn/FsExp: exakte Kopien aus Logarithms.nlf/Powers.nlf (kein
+    ' Cross-Modul-Import).
+    Function FsLn(x As Double) As Double
+        Dim lnY As Double = 0.0
+        lnY = x
+        Dim lnI As Integer = 0
+        lnI = 0
+        While lnI < 20
+            lnY = Sqrt(lnY)
+            lnI = lnI + 1
+        End While
+
+        Dim lnU As Double = 0.0
+        lnU = lnY - 1.0
+        Dim lnU2 As Double = 0.0
+        lnU2 = lnU * lnU
+        Dim lnU3 As Double = 0.0
+        lnU3 = lnU2 * lnU
+
+        Dim lnHalf As Double = 0.0
+        lnHalf = lnU2 / 2.0
+        Dim lnThird As Double = 0.0
+        lnThird = lnU3 / 3.0
+
+        Dim lnReduced As Double = 0.0
+        lnReduced = lnU - lnHalf
+        lnReduced = lnReduced + lnThird
+
+        Dim lnScale As Double = 0.0
+        lnScale = 1048576.0
+        Return lnReduced * lnScale
+    End Function
+
+    Function FsExp(x As Double) As Double
+        Dim eY As Double = 0.0
+        eY = x / 1048576.0
+
+        Dim eTerm As Double = 0.0
+        eTerm = 1.0
+        Dim eSum As Double = 0.0
+        eSum = 1.0
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 1.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 2.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 3.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 4.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 5.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 6.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 7.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 8.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 9.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 10.0
+        eSum = eSum + eTerm
+
+        eTerm = eTerm * eY
+        eTerm = eTerm / 11.0
+        eSum = eSum + eTerm
+
+        Dim eI As Integer = 0
+        eI = 0
+        While eI < 20
+            eSum = eSum * eSum
+            eI = eI + 1
+        End While
+
+        Return eSum
+    End Function
+
+    ' GeometricMean(addr, count): siehe Dateikopf.
+    Function GeometricMean(addr As Integer, count As Integer) As Double
+        Dim gmSumLn As Double = 0.0
+        gmSumLn = 0.0
+        Dim gmI As Integer = 0
+        While gmI < count
+            Dim gmV As Double = 0.0
+            gmV = PeekDoubleAt(addr, gmI * 8)
+            Dim gmLnV As Double = 0.0
+            gmLnV = FsLn(gmV)
+            gmSumLn = gmSumLn + gmLnV
+            gmI = gmI + 1
+        End While
+        Dim gmCountD As Double = 0.0
+        gmCountD = ToDouble(count)
+        Dim gmMeanLn As Double = 0.0
+        gmMeanLn = gmSumLn / gmCountD
+        Dim gmResult As Double = 0.0
+        gmResult = FsExp(gmMeanLn)
+        Return gmResult
+    End Function
+End Module
